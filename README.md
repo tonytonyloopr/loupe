@@ -59,7 +59,8 @@ src/
 - **Application API 2.0:** every asset, folder tree, related record, user, visitor, contact, account and contact activity.
 - **Bulk API 2.0:** every definition and item, the data already on existing export definitions, and the details, logs, data and rejects of the last few finished syncs.
 - **Reporting API (OData):** every subject area in Oracle's reference (ActivityDetails, AccountActivity, CampaignAnalysis, CampaignExternalActivity, FormSubmission, LandingPageAnalysis, OpportunityAnalysis), each entity with a single record and its related collections.
-- **Bulk export data (optional):** contacts, accounts, custom objects, events, campaign responses and every activity type.
+- **Read-only searches:** contacts and accounts by ID, visitors by GUID, SMS subscription status by phone number (POST with Eloqua's `SEARCH` override; they only read).
+- **Bulk export data:** contacts, accounts, custom objects, events, campaign responses and every activity type.
 
 The endpoint list follows Oracle's [REST endpoint reference](https://docs.oracle.com/en/cloud/saas/marketing/eloqua-rest-api/rest-endpoints.html); 1.0 endpoints are not used. Endpoints your account cannot use (403) or your instance does not have (404) are recorded in `manifest.json` and skipped.
 
@@ -69,7 +70,7 @@ python3 tools/eloqua_sampler.py
 ```
 
 - Asks for company, username and password at runtime. The password is never saved.
-- Sends GET requests, except for the optional Bulk exports. Eloqua only returns export rows after an export definition is created and synced, so the script asks first, then creates small temporary definitions (at most 25 fields and 10 rows each, 7 days of activity) and deletes each one as soon as its rows are read. Their data also expires within an hour. Eloqua keeps a line per sync in its sync history, which the API cannot delete. `--exports` or `--no-exports` answers the question in advance.
+- Never creates, changes or deletes anything on your instance, with one exception: Bulk export rows only exist after an export definition is created and synced, so the script creates small temporary definitions (at most 25 fields and 10 rows each, 7 days of activity) and syncs them. They use Eloqua's own auto-delete, set to one hour; the script itself never deletes anything. `--no-exports` skips this part. The HTTP client refuses any other write before it is sent.
 - Looks for real records instead of stopping at the first item: it tries up to `--tries` parents (default 15) until one has submissions, records, registrants or folder contents, keeps up to 3 items per type that show different content (raw and responsive emails, different canvas steps), and tries several contacts per activity type. `--contact-id` points it at a contact you know has activity.
 - Anonymizes in memory before writing anything. Keys, nesting, types, booleans and enum values (`type`, `depth`, `currentStatus`, ...) stay real; names, emails, phones, text, URLs, HTML text, IDs and dates are replaced.
 - The same real value always becomes the same fake value across all files, so IDs and references still match. The mapping uses a random per-run secret and is never stored.

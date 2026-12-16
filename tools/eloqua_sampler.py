@@ -9,14 +9,14 @@ Samples everything Loupe needs from Eloqua 2.0 in one run:
     export definitions, past syncs with their data, logs and rejects (GET)
   - Reporting API (OData, the Insight data warehouse): every subject area
     and entity, with single records and related collections (GET)
+  - Read-only searches (POST with Eloqua's SEARCH override): contacts and
+    accounts by id, visitors by GUID, SMS subscription status by phone number
   - Bulk export data: contacts, accounts, custom objects, events, campaign
-    responses and every activity type (the raw material for reporting).
-    Eloqua only returns export rows after an export definition is created
-    and synced, so this part creates small TEMPORARY definitions (at most 25
-    fields and 10 rows each) and deletes each one as soon as its rows are
-    read; their data also expires within an hour. Eloqua keeps a line for
-    each sync in its sync history, which the API cannot delete. The script
-    asks before doing this; --exports or --no-exports answers in advance.
+    responses and every activity type. Eloqua only returns export rows after
+    an export definition is created and synced, so this part creates small
+    temporary definitions (at most 25 fields and 10 rows each) with Eloqua's
+    own auto-delete set to one hour. The script deletes nothing itself.
+    Skip it with --no-exports.
 The endpoint list follows Oracle's REST endpoint reference (all 2.0 and
 Reporting GET paths); 1.0 endpoints are not used.
 
@@ -43,8 +43,10 @@ Usage:
 You will be asked for company, username and password. The password is read
 with getpass, used only for this run, and never written anywhere.
 
-Apart from the temporary Bulk exports above, only GET requests are sent.
-No contact, asset or setting on your instance is created or changed.
+Nothing on your instance is created, changed or deleted, apart from the
+temporary Bulk export definitions and their syncs described above. Write
+endpoints (create, update, activate, archive, send, import, audit export)
+are never called.
 """
 
 from __future__ import annotations
@@ -653,6 +655,14 @@ class Anonymizer:
 # HTTP
 # ---------------------------------------------------------------------------
 
+# The only non-GET calls the sampler may make: read-only searches, and Bulk export
+# definitions plus their syncs. Anything else is refused before it is sent.
+WRITE_OK = re.compile(
+    r"POST REST/2\.0/data/(contacts|accounts|visitors|sms/subscription)"
+    r"|POST Bulk/2\.0/(contacts|accounts|activities|campaignResponses|customObjects/\d+|events/\d+)/exports"
+    r"|POST Bulk/2\.0/syncs")
+
+
 class Eloqua:
     def __init__(self, auth: str, base: str) -> None:
         self.auth, self.base = auth, base.rstrip("/")
@@ -661,11 +671,18 @@ class Eloqua:
     def get(self, path: str, params: dict | None = None):
         return self.send("GET", path, params)
 
-    def send(self, method: str, path: str, params: dict | None = None, body: dict | None = None):
+    def search(self, path: str, body: dict):
+        """Read-only POST: Eloqua's search-by-ids endpoints use the SEARCH method override."""
+        return self.send("POST", path, body=body, extra={"X-HTTP-Method-Override": "SEARCH"})
+
+    def send(self, method: str, path: str, params: dict | None = None, body: dict | None = None,
+             extra: dict | None = None):
+        if method != "GET" and not WRITE_OK.fullmatch(f"{method} {path}"):
+            raise RuntimeError(f"refusing {method} {path}: the sampler never changes your instance")
         url = f"{self.base}/API/{path}"
         if params:
             url += "?" + urllib.parse.urlencode(params)
-        headers = {"Authorization": self.auth, "Accept": "application/json"}
+        headers = {"Authorization": self.auth, "Accept": "application/json", **(extra or {})}
         data = None
         if body is not None:
             data = json.dumps(body).encode()
@@ -785,15 +802,9 @@ def run_exports(api: "Eloqua", take, raw: dict, a) -> None:
         for i in ids_in(data)[:2] if st == 200 else []:
             jobs.append((f"{kind[:-1]}{i}", f"{kind}/{i}", _fields(api, f"{BULK}/{kind}/{i}/fields", limit=a.max_fields), None))
 
-    print(f"\nBulk exports: {len(jobs)} temporary definitions, each deleted right after its rows are read")
+    print(f"\nBulk exports: {len(jobs)} temporary definitions (Eloqua auto-deletes them after 1 hour)")
     made: list[str] = []
-
-    def drop(uri: str) -> None:
-        st, _ = api.send("DELETE", f"{BULK}{uri}")
-        if st in (200, 204, 404):
-            made.remove(uri)
-
-    try:
+    if True:
         for n, (name, coll, fields, flt) in enumerate(jobs, 1):
             if not fields:
                 print(f"  skip  export_{name:<23} (no fields)")
@@ -816,7 +827,6 @@ def run_exports(api: "Eloqua", take, raw: dict, a) -> None:
             sync_uri = (got[1] or {}).get("uri") if got[0] in (200, 201) else None
             if not sync_uri:
                 take(f"export_{name}_sync", f"{BULK}/syncs", got=got)
-                drop(uri)
                 continue
             status, waited, sy = "pending", 0, None
             while status in ("pending", "active") and waited < a.wait:
@@ -829,15 +839,9 @@ def run_exports(api: "Eloqua", take, raw: dict, a) -> None:
                 take(f"export_{name}_data", f"{BULK}{sync_uri}/data", {"limit": a.rows})
             if status in ("warning", "error") or waited >= a.wait:
                 take(f"export_{name}_logs", f"{BULK}{sync_uri}/logs")
-            drop(uri)
-            print(f"        {n}/{len(jobs)} {name}: {status}, definition deleted")
-    finally:
-        for uri in list(made):   # anything left after an error or Ctrl+C
-            drop(uri)
-        if made:
-            print(f"  Could not delete {len(made)} definition(s); they expire on their own within an hour:")
-            for uri in made:
-                print(f"    {uri}")
+            print(f"        {n}/{len(jobs)} {name}: {status}")
+    if made:
+        print(f"  {len(made)} temporary definitions created; Eloqua removes them within an hour.")
 
 
 def main() -> None:
@@ -857,8 +861,7 @@ def main() -> None:
     ap.add_argument("--max-fields", type=int, default=25, help="fields per Bulk export (default 25)")
     ap.add_argument("--days", type=int, default=7, help="days of activity to export (default 7)")
     ap.add_argument("--wait", type=int, default=300, help="seconds to wait for each Bulk sync (default 300)")
-    ap.add_argument("--exports", action="store_true", help="run the temporary Bulk exports without asking")
-    ap.add_argument("--no-exports", action="store_true", help="skip the temporary Bulk exports without asking")
+    ap.add_argument("--no-exports", action="store_true", help="skip the temporary Bulk exports")
     ap.add_argument("--test-base", help=argparse.SUPPRESS)  # local testing only
     a = ap.parse_args()
 
@@ -1031,6 +1034,46 @@ def main() -> None:
         take("accountItem", f"{REST}/data/account/{acc_id}", {"depth": "complete"})
         take("accountMembership", f"{REST}/data/account/{acc_id}/membership")
 
+    # ---- Read-only searches (POST + SEARCH override) ----------------------
+    print("\nRead-only searches (contacts, accounts, visitors, SMS subscriptions)")
+    def collect(pattern: str, limit: int) -> list[str]:
+        rx, found = re.compile(pattern, re.I), []
+        def walk(o):
+            if len(found) >= limit:
+                return
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    if rx.search(k) and isinstance(v, (str, int)) and str(v) not in ("", "0") and str(v) not in found:
+                        found.append(str(v))
+                    walk(v)
+            elif isinstance(o, list):
+                for x in o:
+                    walk(x)
+        for d in raw.values():
+            walk(d)
+        return found[:limit]
+    num = lambda xs: [int(x) for x in xs if str(x).isdigit()]
+    cid_list = num(cids or []) or num(collect(r"^contactId$", 10))
+    if cid_list:
+        take("searchContacts", f"{REST}/data/contacts", got=api.search(
+            f"{REST}/data/contacts", {"ids": cid_list[:10], "depth": "complete"}))
+    acc_ids = num(collect(r"^accountId$", 10))
+    if acc_ids:
+        take("searchAccounts", f"{REST}/data/accounts", got=api.search(
+            f"{REST}/data/accounts", {"ids": acc_ids[:10], "depth": "complete"}))
+    guids = collect(r"^externalId$", 10)
+    if guids:
+        take("searchVisitors", f"{REST}/data/visitors", got=api.search(
+            f"{REST}/data/visitors", {"externalIds": guids, "depth": "complete"}))
+    else:
+        print("  skip  searchVisitors                 (no visitor GUID seen)")
+    phones = collect(r"^(mobilePhone|cellPhone|phone)$", 10)
+    if phones:
+        take("searchSmsSubscriptions", f"{REST}/data/sms/subscription", got=api.search(
+            f"{REST}/data/sms/subscription", {"phoneNumbers": phones}))
+    else:
+        print("  skip  searchSmsSubscriptions         (no phone numbers seen)")
+
     # Ids only reachable from other responses: email deployments and external activities.
     def find_key(pattern: str) -> str | None:
         rx = re.compile(pattern, re.I)
@@ -1100,13 +1143,7 @@ def main() -> None:
         print("  skip  no finished syncs on the instance")
 
     # ---- Bulk: temporary exports (POST) ----------------------------------
-    go = a.exports and not a.no_exports
-    if not (a.exports or a.no_exports):
-        print("\nBulk export data needs small temporary export definitions on your instance")
-        print(f"(at most {a.max_fields} fields and {a.rows} rows each). Each is deleted as soon as its rows are read.")
-        print("Eloqua keeps a sync history line for each one; the API cannot remove those.")
-        go = a.test_base is None and input("Run the temporary exports? [y/N] ").strip().lower() in ("y", "yes")
-    if go:
+    if not a.no_exports:
         run_exports(api, take, raw, a)
     else:
         print("\nSkipped the Bulk exports.")
