@@ -2,7 +2,7 @@
 	import Icon from '../Icon.svelte';
 	import type { Endpoint } from '#lib/registry.ts';
 	let { ep }: { ep: Endpoint } = $props();
-	const method = $derived(ep.method ?? (ep.cat === 'rep' ? 'LOCAL' : 'GET'));
+	const method = $derived(ep.method ?? 'GET');
 	const path = $derived(ep.path ?? ep.list ?? 'Computed locally from Bulk exports');
 </script>
 

@@ -1,22 +1,22 @@
 <script lang="ts">
 	import Loading from '../Loading.svelte';
 	import ErrorNote from '../ErrorNote.svelte';
-	import Fields from '../Fields.svelte';
 	import Icon from '../Icon.svelte';
+	import ContactHistory from '../rich/ContactHistory.svelte';
 	import { eq, listPage } from '#lib/api.svelte.ts';
-	import { colorFor, fmtDate, initials } from '#lib/format.ts';
+	import { colorFor, fmtDate, initials, truthy } from '#lib/format.ts';
 	import { rowId } from '#lib/registry.ts';
 	import { download, autoCSV } from '#lib/download.ts';
 	import { settle } from '#lib/motion.ts';
 	import { tick, untrack } from 'svelte';
 
 	type Row = Record<string, unknown>;
-	let { id }: { id: string } = $props();
+	let { id, level = 1 }: { id: string; level?: number } = $props();
 	let data = $state<Row | null>(null);
 	let fieldNames = $state<Record<string, { name: string; internal: string }>>({});
 	let lists = $state<Row[] | null>(null);
 	let error = $state<unknown>(null);
-	let view = $state<'Profile' | 'Fields' | 'Lists' | 'Activity' | 'JSON'>('Profile');
+	let view = $state<'Profile' | 'History' | 'Fields' | 'Lists' | 'Activity' | 'JSON'>('Profile');
 	let box = $state<HTMLElement>();
 
 	// Activity
@@ -80,12 +80,35 @@
 		</div>
 		<div class="tabs">
 			<div class="seg" role="tablist" aria-label="View">
-				{#each ['Profile', 'Fields', 'Lists', 'Activity', 'JSON'] as v}<button role="tab" aria-selected={view === v} class:on={view === v} onclick={() => (view = v as typeof view)}>{v}</button>{/each}
+				{#each ['Profile', 'History', 'Fields', 'Lists', 'Activity', 'JSON'] as v}<button role="tab" aria-selected={view === v} class:on={view === v} onclick={() => (view = v as typeof view)}>{v}</button>{/each}
 			</div>
 		</div>
 		<div class="pane">
 			{#if view === 'Profile'}
-				<Fields data={data} skip={['fieldValues', 'name']} />
+				<div class="pills-row">
+					{#if data.isSubscribed != null}{#if truthy(data.isSubscribed)}<span class="pill ok">Subscribed</span>{:else}<span class="pill bad">Unsubscribed</span>{/if}{/if}
+					{#if truthy(data.isBounceback)}<span class="pill bad">Email bounces</span>{/if}
+					{#if data.emailFormatPreference}<span class="chip">Prefers {data.emailFormatPreference}</span>{/if}
+					{#if lists}<span class="chip">{lists.length} shared lists</span>{/if}
+					<span class="chip">{values.length} fields filled</span>
+				</div>
+				<div class="grid2 prof">
+					<div class="card"><h5>Who</h5>
+						{#each [[data.title, ''], [data.accountName, 'Account'], [data.emailAddress, ''], [data.businessPhone ?? data.mobilePhone, '']].filter(([v]) => v) as [v, l]}<div class="pline">{#if l}<span>{l}</span>{/if}{v}</div>{/each}
+					</div>
+					<div class="card"><h5>Where</h5>
+						{#each [data.address1, [data.city, data.province, data.postalCode].filter(Boolean).join(', '), data.country].filter(Boolean) as v}<div class="pline">{v}</div>{:else}<p class="lede">No address.</p>{/each}
+					</div>
+				</div>
+				<div class="sect">Record</div>
+				<div class="chips">
+					{#if data.createdAt}<span class="chip">Created {fmtDate(data.createdAt)}{data.createdSourceType ? ` by ${data.createdSourceType}` : ''}</span>{/if}
+					{#if data.updatedAt}<span class="chip">Updated {fmtDate(data.updatedAt)}{data.updatedSourceType ? ` by ${data.updatedSourceType}` : ''}</span>{/if}
+					{#if data.subscriptionDate}<span class="chip">Subscribed {fmtDate(data.subscriptionDate)}</span>{/if}
+					{#if data.currentStatus}<span class="chip">{data.currentStatus}</span>{/if}
+				</div>
+			{:else if view === 'History'}
+				<ContactHistory {id} {level} />
 			{:else if view === 'Fields'}
 				{#if values.length}
 					<div class="sect" style="margin-top:0">{values.length} fields with a value{empty ? `, ${empty} empty` : ''}</div>
@@ -131,3 +154,9 @@
 		{#if view === 'Activity' && acts?.length}<button class="btn sm" title="Download activity as CSV" onclick={() => download(`contact-${id}-${aType}.csv`, autoCSV(acts ?? []))}><Icon name="download" size={13} />CSV</button>{/if}
 	</div>
 {/if}
+
+<style>
+	.pills-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+	.prof .pline { font-size: 12.5px; padding: 3px 0; overflow-wrap: anywhere; }
+	.prof .pline span { color: var(--muted); font-size: 11.5px; margin-right: 8px; }
+</style>

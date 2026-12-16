@@ -3,6 +3,18 @@
 	import ErrorNote from '../ErrorNote.svelte';
 	import Fields from '../Fields.svelte';
 	import Canvas from '../Canvas.svelte';
+	import FormView from '../rich/FormView.svelte';
+	import LandingPageView from '../rich/LandingPageView.svelte';
+	import SegmentView from '../rich/SegmentView.svelte';
+	import CampaignView from '../rich/CampaignView.svelte';
+	import UserView from '../rich/UserView.svelte';
+	import CustomObjectView from '../rich/CustomObjectView.svelte';
+	import RecordView from '../rich/RecordView.svelte';
+	import VisitorView from '../rich/VisitorView.svelte';
+	import SyncView from '../rich/SyncView.svelte';
+	import DefView from '../rich/DefView.svelte';
+	import BulkDefView from '../rich/BulkDefView.svelte';
+	import CampaignReport from '../report/CampaignReport.svelte';
 	import Icon from '../Icon.svelte';
 	import { eq } from '#lib/api.svelte.ts';
 	import { childSource, itemPath, rowTitle, type Source } from '#lib/registry.ts';
@@ -11,12 +23,19 @@
 	import { download } from '#lib/download.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { tick, untrack } from 'svelte';
+	import { openList, openContact as openContactCol } from '#lib/flows.ts';
 
 	type Row = Record<string, unknown>;
 	let { col, level, src, id, data: given, path }: { col: Col; level: number; src: Source; id: string; data?: Row; path?: string } = $props();
 	let data = $state<Row | null>(null);
 	let error = $state<unknown>(null);
-	let view = $state<'Fields' | 'Canvas' | 'JSON'>('Fields');
+	let view = $state('Fields');
+	// The purpose-built tab each kind of record opens on.
+	const RICH_LABEL: Record<string, string> = {
+		form: 'Form', landingPage: 'Preview', segment: 'Composition', campaign: 'Overview', user: 'Profile', customObject: 'Schema',
+		record: 'Record', visitor: 'Visitor', sync: 'Sync', exportDef: 'Definition', importDef: 'Definition', bulkDef: 'Overview',
+		bulkField: 'Overview', scoring: 'Model', syncAction: 'Overview', campaignReport: 'Performance'
+	};
 	let box = $state<HTMLElement>();
 
 	async function load() {
@@ -30,16 +49,16 @@
 	$effect(() => { id; untrack(load); });
 
 	const isCanvas = $derived(Array.isArray(data?.elements) && (data!.elements as Row[]).some((e) => e && typeof e === 'object' && 'position' in e));
-	$effect(() => { if (isCanvas) untrack(() => (view = 'Canvas')); });
-	const views = $derived(isCanvas ? ['Canvas', 'Fields', 'JSON'] : ['Fields', 'JSON']);
+	const richLabel = $derived(src.rich ? RICH_LABEL[src.rich] : null);
+	const views = $derived([...(richLabel ? [richLabel] : []), ...(isCanvas ? ['Canvas'] : []), 'Fields', 'JSON']);
+	$effect(() => { if (data) untrack(() => (view = views[0])); });
 	const title = $derived(data ? rowTitle(data) : '');
 
 	function openChild(c: NonNullable<Source['children']>[number]) {
-		const s = childSource(src, c, id);
-		strip.open(level + 1, { kind: 'assetList', title: `${c.label} · ${title}`, crumb: c.label, path: s.list, method: 'GET', width: 340, props: { src: s } });
+		openList(level + 1, childSource(src, c, id), `${c.label} · ${title}`, c.label);
 	}
 	const contactId = $derived(data?.contactId != null && String(data.contactId) !== '' && String(data.contactId) !== '0' ? String(data.contactId) : null);
-	const openContact = () => strip.open(level + 1, { kind: 'contactDetail', title: `Contact #${contactId}`, crumb: 'Contact', path: `REST/2.0/data/contact/${contactId}`, method: 'GET', width: 620, props: { id: contactId } });
+	const openContact = () => contactId && openContactCol(level, contactId);
 	const copyId = async () => { await navigator.clipboard.writeText(id); toast('Copied', `ID ${id} is on your clipboard.`); };
 </script>
 
@@ -63,11 +82,25 @@
 		{/if}
 		<div class="tabs">
 			<div class="seg" role="tablist" aria-label="View">
-				{#each views as v}<button role="tab" aria-selected={view === v} class:on={view === v} onclick={() => (view = v as typeof view)}>{v}</button>{/each}
+				{#each views as v}<button role="tab" aria-selected={view === v} class:on={view === v} onclick={() => (view = v)}>{v}</button>{/each}
 			</div>
 		</div>
 		<div class="pane">
-			{#if view === 'Canvas'}<Canvas steps={data.elements as Row[]} />
+			{#if view === richLabel}
+				{#if src.rich === 'form'}<FormView {data} />
+				{:else if src.rich === 'landingPage'}<LandingPageView {data} />
+				{:else if src.rich === 'segment'}<SegmentView {data} />
+				{:else if src.rich === 'campaign'}<CampaignView {data} {id} {level} />
+				{:else if src.rich === 'user'}<UserView {data} />
+				{:else if src.rich === 'customObject'}<CustomObjectView {data} />
+				{:else if src.rich === 'record'}<RecordView {data} {src} />
+				{:else if src.rich === 'visitor'}<VisitorView {data} />
+				{:else if src.rich === 'sync'}<SyncView {data} {level} />
+				{:else if src.rich === 'exportDef'}<DefView {data} {level} mode="export" />
+				{:else if src.rich === 'importDef'}<DefView {data} {level} mode="import" />
+				{:else if src.rich === 'campaignReport'}<CampaignReport id={String(data.eloquaCampaignId ?? id)} row={data} {level} embedded />
+				{:else}<BulkDefView {data} rich={src.rich ?? ''} />{/if}
+			{:else if view === 'Canvas'}<Canvas steps={data.elements as Row[]} />
 			{:else if view === 'Fields'}<Fields data={data} skip={['name']} />
 			{:else}<pre class="codebox">{JSON.stringify(data, null, 2)}</pre>{/if}
 		</div>

@@ -7,13 +7,16 @@
 	import ContactLookup from './columns/ContactLookup.svelte';
 	import ContactDetail from './columns/ContactDetail.svelte';
 	import Info from './columns/Info.svelte';
+	import TableList from './columns/TableList.svelte';
+	import Report from './report/Report.svelte';
+	import CampaignReport from './report/CampaignReport.svelte';
 	import { shortPath } from '#lib/format.ts';
 	import { enter } from '#lib/motion.ts';
 	import type { Col } from '#lib/strip.svelte.ts';
 	import type { Component } from 'svelte';
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	const KINDS: Record<string, Component<any>> = { home: Home, assetList: AssetList, assetDetail: AssetDetail, folderList: FolderList, emailDetail: EmailDetail, contactLookup: ContactLookup, contactDetail: ContactDetail, info: Info };
+	const KINDS: Record<string, Component<any>> = { home: Home, assetList: AssetList, assetDetail: AssetDetail, folderList: FolderList, emailDetail: EmailDetail, contactLookup: ContactLookup, contactDetail: ContactDetail, info: Info, tableList: TableList, report: Report, campaignReport: CampaignReport };
 	let { col, level, last }: { col: Col; level: number; last: boolean } = $props();
 	const Kind = $derived(KINDS[col.kind]);
 </script>

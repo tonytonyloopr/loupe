@@ -2,6 +2,8 @@
 // real Application API 2.0 and Bulk API 2.0 (structures checked against a live instance with
 // tools/eloqua_sampler.py). Every value here is invented for the fictional "Halcyon Labs".
 
+import { mockOData } from './mock-reporting.ts';
+
 type Row = Record<string, unknown>;
 
 function rng(seed: number) {
@@ -126,19 +128,35 @@ function canvas(kind: 'campaign' | 'program'): Row[] {
 // ------------------------------------------------------------------ assets
 const named = (n: number, names: string[]) => Array.from({ length: n }, (_, i) => `${names[i % names.length]}${i >= names.length ? ` ${Math.floor(i / names.length) + 1}` : ''}`);
 
+const rule = (id: string, cond: string, message: string) => ({ type: 'FieldValidation', id, createdByName: 'Maya Okafor', depth: 'complete', description: '', name: cond, updatedByName: 'Maya Okafor', condition: { type: cond }, isEnabled: 'true', message });
+const ff = (k: number, name: string, displayType: string, rules: Row[] = [], extra: Row = {}): Row => ({ type: 'FormField', id: String(k), name, style: '{}', createdFromContactFieldId: String(100000 + k), dataType: 'text', displayType, fieldMergeId: '0',
+	htmlName: name.replace(/\s/g, '').replace(/^./, (c) => c.toLowerCase()), useGlobalSubscriptionStatus: 'false', validations: rules, ...extra });
+function formElements(i: number): Row[] {
+	const req = (k: number) => rule(String(k), 'IsRequiredCondition', 'This field is required');
+	const base = [ff(1, 'Email Address', 'text', [req(1), rule('9', 'IsEmailAddressCondition', 'Enter a valid email')]), ff(2, 'First Name', 'text', [req(2)]), ff(3, 'Last Name', 'text')];
+	const company = i % 3 === 0
+		? [{ type: 'FormFieldGroup', id: '20', name: 'About your company', fields: [ff(4, 'Company', 'text', [req(4)]), ff(5, 'Country', 'singleSelect', [], { optionListId: '31' }), ff(6, 'Team Size', 'singleSelect', [], { optionListId: '32' })] }]
+		: [ff(4, 'Company', 'text'), ff(5, 'Country', 'singleSelect', [], { optionListId: '31' })];
+	return [...base, ...company, ...(i % 2 ? [ff(7, 'What should we show you?', 'textArea', [rule('11', 'IsNotUrlCondition', 'No links please')])] : []),
+		ff(8, 'Send me product news', 'checkbox', [], { useGlobalSubscriptionStatus: 'true' }), ff(10, 'elqCampaignId', 'hidden'), ff(12, i % 2 ? 'Book my demo' : 'Submit', 'submit')];
+}
 const FORMS: Row[] = named(10, ['Demo Request', 'Newsletter Signup', 'Contact Us', 'Webinar Registration', 'Ebook Download']).map((name, i) => ({
 	type: 'Form', currentStatus: pick(['Draft', 'Active']), id: String(600 + i * 7), ...audit(), depth: 'complete', folderId: inFolder('form'), name, permissions: PERMS,
 	archived: 'false', customCSS: '', defaultKeyFieldMapping: { type: 'FormFieldUpdateMapping', sourceFormFieldId: '1', targetEntityFieldId: '100001' },
-	elements: ['Email Address', 'First Name', 'Last Name', 'Company', 'Country'].map((f, k) => ({ type: 'FormField', id: String(k + 1), name: f, style: '{}', createdFromContactFieldId: String(100001 + k), dataType: 'text', displayType: k === 4 ? 'singleSelect' : 'text', fieldMergeId: '0', htmlName: f.replace(/\s/g, '').replace(/^./, (c) => c.toLowerCase()), useGlobalSubscriptionStatus: 'false',
-		validations: k === 0 ? [{ type: 'FieldValidation', id: '1', createdByName: 'Maya Okafor', depth: 'complete', description: '', name: 'Is email', updatedByName: 'Maya Okafor', condition: { type: 'IsEmailAddressCondition' }, isEnabled: 'true', message: 'Enter a valid email' }] : [] })),
+	elements: formElements(i),
 	formJson: '{}', html: '<form></form>', htmlName: `form_${i + 1}`, isFormSpamProtectionEnabled: 'true', isHidden: 'false', isResponsive: 'true',
-	processingSteps: [{ type: 'FormStepCreateUpdateContactFromFormField', id: '1', name: 'Update contact', execute: 'always', keyFieldId: '1', mappings: [] }],
+	processingSteps: [
+		{ type: 'FormStepCreateUpdateContactFromFormField', id: '1', name: 'Update contact', execute: 'always', keyFieldId: '1', mappings: [{}, {}, {}, {}] },
+		{ type: 'FormStepGlobalSubscribe', id: '2', name: 'Subscribe if opted in', execute: 'conditionally' },
+		...(i % 2 ? [{ type: 'FormStepAddToProgram', id: '3', name: 'Add to Lead Scoring Sync', execute: 'always' }] : []),
+		{ type: 'FormStepRedirectToWebPage', id: '4', name: 'Thank you page', execute: 'always' }
+	],
 	processingType: 'externalEmail', size: { type: 'Size', width: '0', height: '0' }, style: '{}'
 }));
 
 const CAMPAIGNS: Row[] = named(14, ['Q4 Nurture: Mid-Market', 'Loupe Launch 2026', 'Winter Webinar Series', 'Re-engagement', 'Trial Onboarding', 'Partner Summit']).map((name, i) => ({
 	type: 'Campaign', currentStatus: pick(['Draft', 'Active', 'Completed']), id: String(1001 + i * 2), ...audit(), depth: 'complete', folderId: inFolder('campaign'), name, permissions: PERMS,
-	sourceTemplateId: '0', elements: canvas('campaign'), isExitHistoryDisabled: 'false', isReadOnly: 'false', runAsUserId: '9', actualCost: '', adCampaignId: '', budgetedCost: String(int(0, 20) * 1000),
+	sourceTemplateId: '0', elements: canvas('campaign'), isExitHistoryDisabled: 'false', isReadOnly: 'false', runAsUserId: '9', actualCost: String(int(0, 14) * 750), adCampaignId: '', budgetedCost: String(int(0, 20) * 1000),
 	campaignCategory: pick(['emailMarketing', 'webinar', 'nurture']), campaignClassification: '', campaignType: pick(['Email', 'Webinar', 'Nurture']), crmId: '', endAt: daysAgo(-int(10, 90)),
 	fieldValues: [{ type: 'FieldValue', id: '2', value: 'EMEA' }], firstActivation: daysAgo(int(5, 120)), isEmailMarketingCampaign: 'true', isIncludedInROI: 'true', isMemberAllowedReEntry: 'false',
 	isSyncedWithCRM: 'false', product: 'Loupe', referenceProduct: '', region: pick(['EMEA', 'NA', 'APAC']), startAt: daysAgo(int(5, 120))
@@ -157,8 +175,11 @@ const SEGMENTS: Row[] = named(12, ['Engaged 90d', 'EMEA Prospects', 'Webinar Att
 	const l = CONTACT_LISTS[i % CONTACT_LISTS.length];
 	return {
 		type: 'ContactSegment', currentStatus: 'Draft', id: String(800 + i * 5), ...audit(), depth: 'complete', description: '', folderId: inFolder('contact/segment'), name, permissions: PERMS,
-		elements: [{ type: 'ContactListSegmentElement', id: id(), depth: 'complete', count: String(int(50, 40000)), isIncluded: 'true', lastCalculatedAt: daysAgo(r() * 3),
-			list: { ...l, depth: 'complete', permissions: PERMS, dataLookupId: '' } }],
+		elements: [
+			{ type: 'ContactListSegmentElement', id: id(), depth: 'complete', count: String(int(50, 40000)), isIncluded: 'true', lastCalculatedAt: daysAgo(r() * 3), list: { ...l, depth: 'complete', permissions: PERMS, dataLookupId: '' } },
+			...(i % 2 ? [{ type: 'ContactFilterSegmentElement', id: id(), depth: 'complete', count: String(int(50, 20000)), isIncluded: 'true', lastCalculatedAt: daysAgo(r() * 3), filter: { ...CONTACT_FILTERS[i % CONTACT_FILTERS.length], depth: 'complete', count: '0' } }] : []),
+			{ type: 'ContactListSegmentElement', id: id(), depth: 'complete', count: String(int(10, 900)), isIncluded: 'false', lastCalculatedAt: daysAgo(r() * 3), list: { ...CONTACT_LISTS[1], depth: 'complete', permissions: PERMS, dataLookupId: '' } }
+		],
 		isStale: pick(['false', 'false', 'true'])
 	};
 });
@@ -182,11 +203,13 @@ const EVENTS: Row[] = ['Loupe Live Berlin', 'Winter Webinar: Data Hygiene', 'Par
 	sessions: [{ type: 'EventSession', id: '1', name: 'Morning' }, { type: 'EventSession', id: '2', name: 'Afternoon' }]
 }));
 
+const lpHtml = (name: string, i: number) => `<!doctype html><html><head><style>body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1d1d1f}header{padding:56px 48px;background:${['#0f3d3e', '#2b2d42', '#3d1f4a'][i % 3]};color:#fff}h1{margin:0 0 8px;font-size:34px;letter-spacing:-.02em}main{padding:32px 48px;display:grid;grid-template-columns:1fr 280px;gap:32px}form{border:1px solid #e5e5ea;border-radius:12px;padding:20px}label{display:block;font-size:13px;margin:10px 0 4px}input{width:100%;padding:8px;border:1px solid #d1d1d6;border-radius:6px;box-sizing:border-box}button{margin-top:14px;width:100%;padding:10px;border:0;border-radius:8px;background:#0a84ff;color:#fff;font-weight:600}</style></head><body><header><h1>${name}</h1><p>Halcyon Labs, live from Berlin.</p></header><main><section><h2>What you will get</h2><p>Forty minutes on cleaning up contact data before it reaches your campaigns, with a live walkthrough.</p><ul><li>The three filters we run every Monday</li><li>A checklist for imports</li><li>Questions answered live</li></ul></section><form><strong>Save your seat</strong><label>Email</label><input><label>Company</label><input><button type="button">Register</button></form></main></body></html>`;
 const LANDING_PAGES: Row[] = named(12, ['Webinar Signup', 'Demo Request', 'Ebook: Clean Data', 'Pricing', 'Thank You', 'Event Agenda']).map((name, i) => ({
 	type: 'LandingPage', currentStatus: pick(['Active', 'Draft']), id: String(700 + i * 3), ...audit(), depth: 'complete', folderId: '0', name, permissions: PERMS,
 	autoRedirectUrl: '', autoRedirectWaitFor: '0', contentSections: [], deployedAt: daysAgo(int(1, 200)), displayTimeZoneId: '64', dynamicContents: [], excludeFromAuthentication: 'false', expiresAt: '',
-	htmlContent: { type: 'RawHtmlContent', contentSource: 'editor', html: `<html><body><h1>${name}</h1></body></html>` },
-	hyperlinks: [], images: [], isContentProtected: 'false', isExpiryEnabled: 'false', isHidden: 'false', layout: '', micrositeId: '3', refreshedAt: daysAgo(int(1, 30)), style: ''
+	htmlContent: { type: 'RawHtmlContent', contentSource: 'editor', html: lpHtml(name, i) },
+	hyperlinks: [['Pricing', 'https://halcyon.example/pricing'], ['Docs', 'https://docs.halcyon.example/'], ['Privacy policy', 'https://halcyon.example/privacy']].slice(0, 1 + (i % 3)).map(([n, href], k) => ({ type: 'Hyperlink', id: String(80 + k), name: n, href })),
+	images: [{ type: 'ImageFile', id: '500', name: 'header-1.png' }], forms: i % 2 ? [] : [{ type: 'Form', id: String(600 + (i % 10) * 7), name: 'Demo Request' }], relativePath: `/${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, isContentProtected: 'false', isExpiryEnabled: 'false', isHidden: 'false', layout: '', micrositeId: '3', refreshedAt: daysAgo(int(1, 30)), style: ''
 }));
 
 const simple = (type: string, names: string[], extra: (i: number) => Row = () => ({})) => names.map((name, i) => ({ type, id: id(), ...audit(), depth: 'complete', name, ...extra(i) }));
@@ -211,7 +234,7 @@ const VISITORS: Row[] = Array.from({ length: 30 }, (_, i) => {
 
 const SECURITY_GROUPS = ['Customer Administrator', 'Marketing Users', 'Email Authors', 'Data Admins', 'Read Only'].map((name, i) => ({ type: 'SecurityGroup', id: String(i + 1), createdAt: daysAgo(900), depth: 'complete', name, updatedAt: daysAgo(i * 20), acronym: name.split(' ').map((w) => w[0]).join(''), isEffective: 'true', isReadOnly: i === 0 ? 'true' : 'false' }));
 const userRow = (u: (typeof USERS)[number], i: number): Row => ({
-	type: 'User', id: u.id, ...audit(800), depth: 'complete', description: '', folderId: '0', name: uname(u), address1: '1 Loop Way', address2: '', betaAccess: [], capabilities: ['mobileAccess'],
+	type: 'User', id: u.id, ...audit(800), depth: 'complete', description: '', folderId: '0', name: uname(u), address1: '1 Loop Way', address2: '', betaAccess: ['newCampaignCanvas', 'contactInsight'], capabilities: i === 0 ? ['mobileAccess', 'manageUsers', 'manageSecurityGroups', 'viewAuditLogs', 'manageIntegrations', 'exportContacts', 'manageEmailGroups', 'activateCampaigns'] : ['mobileAccess', 'activateCampaigns', 'exportContacts'],
 	cellPhone: '', city: 'Berlin', companyDisplayName: 'Halcyon Labs', companyUrl: 'https://halcyon.example', country: 'Germany', crmUserNames: { type: 'crmUserNames', MSDUserName: '', SFDCUserName: '', SODUserName: '' },
 	crmUsername: '', defaultAccountViewId: '0', defaultContactViewId: '0', department: 'Marketing', digitalSignatureId: '', emailAddress: `${u.login}@halcyon.example`, fax: '', federationId: '', firstName: u.first,
 	interfacePermissions: [{ type: 'InterfacePermission', interfaceCode: 'Email', nestedInterfacePermissions: [] }], isAssetManager: 'false', isDisabled: 'false', isUsingBrightenTemplate: 'false', jobTitle: u.title,
@@ -282,8 +305,25 @@ const BULK: Record<string, Row[]> = {
 	events: EVENTS.map((e) => ({ name: e.name, displayNameFieldUri: `/events/${e.id}/fields/1`, emailAddressFieldUri: `/events/${e.id}/fields/1`, createdAt: ts(200), updatedAt: ts(5), uri: `/events/${e.id}` })),
 	exports: ['Weekly contacts', 'Opens last 30d', 'Purchases'].map((name, k) => ({ name, fields: { id: '{{Contact.Id}}', email: '{{Contact.Field(C_EmailAddress)}}' }, syncActions: [], dataRetentionDuration: 'PT12H', kbUsed: int(10, 900), uri: `/contacts/exports/${300 + k}`, createdBy: 'Maya Okafor', createdAt: ts(k * 7 + 1), updatedBy: 'Maya Okafor', updatedAt: ts(k * 7 + 1) })),
 	imports: ['CRM lead sync', 'Event attendees'].map((name, k) => ({ name, importPriorityUri: '/imports/priorities/1', updateRule: 'always', fields: { Id: '{{Contact.Id}}' }, identifierFieldName: 'Id', syncActions: [{ destination: `{{ContactList[${CONTACT_LISTS[k].id}]}}`, action: 'add', status: 'complete' }], isSyncTriggeredOnImport: false, dataRetentionDuration: 'P7D', autoDeleteDuration: 'P1D', kbUsed: int(10, 300), isUpdatingMultipleMatchedRecords: false, uri: `/contacts/imports/${400 + k}`, createdBy: 'Maya Okafor', createdAt: ts(k * 3 + 2), updatedBy: 'Maya Okafor', updatedAt: ts(k * 3 + 2) })),
-	syncs: Array.from({ length: 8 }, (_, k) => ({ syncedInstanceUri: `/contacts/exports/${300 + (k % 3)}`, syncStartedAt: ts(k * 0.7 + 0.01), syncEndedAt: ts(k * 0.7), status: k === 2 ? 'warning' : 'success', createdAt: ts(k * 0.7 + 0.02), createdBy: 'Maya Okafor', uri: `/syncs/${9000 + k}` }))
+	syncs: Array.from({ length: 14 }, (_, k) => ({ syncedInstanceUri: k % 4 === 3 ? `/contacts/imports/${400 + (k % 2)}` : `/contacts/exports/${300 + (k % 3)}`, syncStartedAt: ts(k * 0.7 + 0.002 * (k + 1)), syncEndedAt: ts(k * 0.7), status: k === 2 ? 'warning' : k === 7 ? 'error' : 'success', createdAt: ts(k * 0.7 + 0.02), createdBy: 'Maya Okafor', uri: `/syncs/${9000 + k}` })),
+	'campaigns/fields': ['Campaign Id', 'Name', 'Region', 'Budget', 'Start Date'].map((name, k) => ({ name, internalName: name.replace(/\s/g, ''), dataType: k === 3 ? 'number' : k === 4 ? 'date' : 'string', hasReadOnlyConstraint: k === 0, hasNotNullConstraint: k < 2, hasUniquenessConstraint: k === 0, statement: `{{Campaign.Field(${name.replace(/\s/g, '')})}}`, uri: `/campaigns/fields/${k + 1}` })),
+	'opportunities/fields': ['Opportunity Id', 'Name', 'Stage', 'Amount', 'Close Date'].map((name, k) => ({ name, internalName: name.replace(/\s/g, ''), dataType: k === 3 ? 'number' : k === 4 ? 'date' : 'string', hasReadOnlyConstraint: false, hasNotNullConstraint: k < 2, hasUniquenessConstraint: k === 0, statement: `{{Opportunity.Field(${name.replace(/\s/g, '')})}}`, uri: `/opportunities/fields/${k + 1}` })),
+	'accounts/lists': ['Target Accounts', 'Customers', 'Churned 2025'].map((name, k) => ({ name, count: int(20, 900), statement: `{{AccountList[${60 + k}]}}`, uri: `/accounts/lists/${60 + k}`, createdAt: ts(300), updatedBy: 'Maya Okafor', updatedAt: ts(int(1, 60)) })),
+	'contacts/scoring/models': [{ name: 'Lead Score: Fit and Engagement', status: 'Active', id: 3, fields: [['Rating', 'string'], ['Profile Score', 'number'], ['Engagement Score', 'number']].map(([n, t]) => ({ name: n, statement: `{{Contact.LeadScore.Model[3].${n.replace(/\s/g, '')}}}`, dataType: t })), uri: '/contacts/scoring/models/3', createdBy: 'Maya Okafor', updatedBy: 'Sanna Lindqvist', createdAt: ts(500), updatedAt: ts(20) }],
+	syncActions: [{ name: 'Add webinar attendees to nurture', syncActions: [{ destination: `{{ContactList[${CONTACT_LISTS[3].id}]}}`, action: 'add', status: 'complete', updateAll: false }], kbUsed: 12, uri: '/syncActions/51', createdBy: 'Maya Okafor', createdAt: ts(9), updatedBy: 'Maya Okafor', updatedAt: ts(9) }],
+	'imports/priorities': [['Urgent', 100], ['High', 50], ['Normal', 10], ['Low', 1]].map(([name, priority], k) => ({ name, priority, uri: `/imports/priorities/${k + 1}`, createdAt: ts(900), updatedAt: ts(900) }))
 };
+const SYNC_LOGS = (sid: number) => {
+	const s = BULK.syncs.find((x) => x.uri === `/syncs/${sid}`);
+	if (!s) return [];
+	const rows = int(40, 9000);
+	const out: Row[] = [{ syncUri: s.uri, count: 0, severity: 'information', statusCode: 'ELQ-00101', message: 'Sync processed for sync , resulting in Success status.'.replace(' , ', ` ${sid}, `), createdAt: s.syncEndedAt }];
+	if (s.status === 'warning') out.unshift({ syncUri: s.uri, count: int(1, 20), severity: 'warning', statusCode: 'ELQ-00107', message: 'There were rows that could not be processed.', createdAt: s.syncEndedAt });
+	if (s.status === 'error') out.unshift({ syncUri: s.uri, count: 0, severity: 'error', statusCode: 'ELQ-00144', message: 'Field mapping refers to a field that no longer exists.', createdAt: s.syncEndedAt });
+	out.push({ syncUri: s.uri, count: rows, severity: 'information', statusCode: 'ELQ-00040', message: 'Total records processed.', createdAt: s.syncEndedAt });
+	return out;
+};
+const syncData = (n: number) => Array.from({ length: n }, (_, k) => { const c = contact(10000 + k * 7)!; return { id: c.id, email: c.emailAddress }; });
 const bulkCoFields = (cid: string) => {
 	const co = CUSTOM_OBJECTS.find((c) => c.id === cid);
 	return co ? (co.fields as Row[]).map((f) => ({ name: f.name, internalName: f.internalName, dataType: f.dataType === 'number' ? 'number' : f.dataType === 'date' ? 'date' : 'string', hasReadOnlyConstraint: false, hasNotNullConstraint: false, hasUniquenessConstraint: f.id === '1', statement: `{{CustomObject[${cid}].Field[${f.id}]}}`, uri: `/customObjects/${cid}/fields/${f.id}` })) : null;
@@ -346,6 +386,17 @@ const FOLDER_ASSETS: Record<string, Row[]> = {
 export function mockEloqua(path: string, q: URLSearchParams): { status: number; body: unknown } {
 	let m: RegExpMatchArray | null;
 
+	if (path.startsWith('OData/')) return mockOData(path, q, { now: NOW, emails: EMAILS, campaigns: CAMPAIGNS, forms: FORMS, landingPages: LANDING_PAGES, companies: COMPANIES });
+
+	// Bulk storage, sync logs and data
+	if (path === 'Bulk/2.0/exports/data') return ok({ kbUsed: 184320, kbAllowed: 10485760 });
+	if (path === 'Bulk/2.0/imports/data') return ok({ kbUsed: 20480, kbAllowed: 10485760 });
+	if ((m = path.match(/^Bulk\/2\.0\/syncs\/(\d+)\/logs$/))) return ok(bulkList(SYNC_LOGS(Number(m[1])), q));
+	if ((m = path.match(/^Bulk\/2\.0\/syncs\/(\d+)\/rejects$/))) return ok(bulkList([], q));
+	if ((m = path.match(/^Bulk\/2\.0\/syncs\/(\d+)\/data$/))) return Number(m[1]) > 9008 ? { status: 410, body: { message: 'This sync\'s data has expired. Bulk keeps exported rows only for the definition\'s retention time.' } } : ok(bulkList(syncData(25), q));
+	if ((m = path.match(/^Bulk\/2\.0\/contacts\/exports\/(\d+)\/data$/))) return ok(bulkList(syncData(40), q));
+	if ((m = path.match(/^Bulk\/2\.0\/events\/(\d+)\/fields$/))) { const ev = EVENTS.find((e) => e.id === m![1]); return ev ? ok(bulkList((ev.fields as Row[]).map((f) => ({ name: f.name, internalName: f.internalName, dataType: 'string', hasReadOnlyConstraint: false, hasNotNullConstraint: f.id === '1', hasUniquenessConstraint: false, statement: `{{Event[${ev.id}].Field[${f.id}]}}`, uri: `/events/${ev.id}/fields/${f.id}` })), q)) : notFound(path); }
+
 	// Bulk definitions
 	if ((m = path.match(/^Bulk\/2\.0\/customObjects\/(\d+)\/fields$/))) { const f = bulkCoFields(m[1]); return f ? ok(bulkList(f, q)) : notFound(path); }
 	if ((m = path.match(/^Bulk\/2\.0\/(.+)$/)) && BULK[m[1]]) return ok(bulkList(BULK[m[1]], q));
@@ -383,6 +434,10 @@ export function mockEloqua(path: string, q: URLSearchParams): { status: number; 
 	if ((m = path.match(/^REST\/2\.0\/data\/customObject\/(\d+)\/instance\/(\d+)$/))) { const co = CUSTOM_OBJECTS.find((c) => c.id === m![1]); const rec = co && memo(`co${co.id}`, () => coRecords(co)).find((x) => x.id === m![2]); return rec ? ok(rec) : notFound(path); }
 	if ((m = path.match(/^REST\/2\.0\/data\/eventRegistration\/(\d+)\/instances$/))) { const ev = EVENTS.find((e) => e.id === m![1]); return ev ? ok(rest(memo(`ev${ev.id}`, () => registrants(ev)), q)) : notFound(path); }
 	if ((m = path.match(/^REST\/2\.0\/data\/eventRegistration\/(\d+)\/instance\/(\d+)$/))) { const ev = EVENTS.find((e) => e.id === m![1]); const rec = ev && memo(`ev${ev.id}`, () => registrants(ev)).find((x) => x.id === m![2]); return rec ? ok(rec) : notFound(path); }
+	if ((m = path.match(/^REST\/2\.0\/data\/form\/(\d+)\/formSpamData$/))) {
+		const f = FORMS.find((x) => x.id === m![1]);
+		return f ? ok(rest(Number(f.id) % 2 ? [{ type: 'FormSpamData', id: '1', blockReason: 'honeypotFieldFilled', fieldValues: [{ type: 'FieldValue', name: 'emailAddress', value: 'bot@spam.example' }], formSubmissionSource: 'https://halcyon.example/demo', submittedAt: daysAgo(2) }] : [], q)) : notFound(path);
+	}
 	if ((m = path.match(/^REST\/2\.0\/data\/form\/(\d+)$/))) { const f = FORMS.find((x) => x.id === m![1]); return f ? ok(rest(memo(`fm${f.id}`, () => submissions(f)), q)) : notFound(path); }
 	if ((m = path.match(/^REST\/2\.0\/data\/contact\/(\d+)$/))) { const c = contact(Number(m[1])); return c ? ok(c) : notFound(path, 'No contact with that ID. Demo contacts are 10000 to 10999.'); }
 	if ((m = path.match(/^REST\/2\.0\/data\/contact\/(\d+)\/membership$/))) {

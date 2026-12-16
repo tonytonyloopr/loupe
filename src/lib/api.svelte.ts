@@ -15,7 +15,10 @@ export async function eq<T = unknown>(path: string, params: Record<string, strin
 	const q = new URLSearchParams();
 	for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v));
 	untrack(() => calls.n++);
-	const res = await fetch(`/api/eloqua/${path}${q.size ? '?' + q : ''}`);
+	// OData options keep their literal "$" (Eloqua's Reporting API expects $filter, not %24filter).
+	// Spaces go as %20, not "+", which not every OData server decodes.
+	const qs = q.toString().replace(/(^|&)%24/g, '$1$').replace(/\+/g, '%20');
+	const res = await fetch(`/api/eloqua/${path}${qs ? '?' + qs : ''}`);
 	const body = await res.json().catch(() => ({}));
 	if (!res.ok) throw new ApiError(res.status, (body as { message?: string }).message ?? `Request failed (${res.status})`);
 	return body as T;
@@ -43,10 +46,28 @@ export async function disconnect() {
 /** One page of any list, whatever envelope the endpoint uses. */
 export interface Listing<T = Record<string, unknown>> { rows: T[]; total: number | null; more: boolean; raw: unknown }
 
+export type EnvelopeKind = 'rest' | 'bulk' | 'odata';
+
+/** Reporting API (OData): bare `{ value: [] }`, up to 20,000 rows per call. */
+export interface ODataQuery { filter?: string; select?: string; orderby?: string; top?: number; skip?: number; count?: boolean }
+export async function odata<T = Record<string, unknown>>(path: string, o: ODataQuery = {}): Promise<{ rows: T[]; count: number | null }> {
+	const r = await eq<{ value?: T[]; '@odata.count'?: number }>(path, {
+		$filter: o.filter, $select: o.select, $orderby: o.orderby, $top: o.top ?? 1000, $skip: o.skip || undefined, $count: o.count ? 'true' : undefined
+	});
+	return { rows: r.value ?? [], count: typeof r['@odata.count'] === 'number' ? r['@odata.count'] : null };
+}
+/** ISO date (YYYY-MM-DD) for N days ago, the literal form the Reporting docs use in $filter. */
+export const daysBack = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+
 export async function listPage<T = Record<string, unknown>>(
-	src: { list: string; envelope: 'rest' | 'bulk'; order?: string; search?: boolean },
+	src: { list: string; envelope: EnvelopeKind; order?: string; search?: boolean; filter?: string },
 	o: { page: number; size: number; search?: string; depth?: string }
 ): Promise<Listing<T>> {
+	if (src.envelope === 'odata') {
+		const r = await odata<T>(src.list, { top: o.size, skip: (o.page - 1) * o.size, orderby: src.order, filter: src.filter, count: true });
+		const total = r.count;
+		return { rows: r.rows, total, more: total != null ? o.page * o.size < total : r.rows.length === o.size, raw: r.rows };
+	}
 	if (src.envelope === 'bulk') {
 		const b = await eq<{ items?: T[]; totalResults?: number; hasMore?: boolean }>(src.list, { limit: o.size, offset: (o.page - 1) * o.size });
 		return { rows: b.items ?? [], total: b.totalResults ?? null, more: !!b.hasMore, raw: b };
