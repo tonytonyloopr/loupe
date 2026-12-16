@@ -21,7 +21,7 @@
 </script>
 
 {#if scalars.length}
-	<div class="kv" data-anim>
+	<div class="kv">
 		{#each scalars as [k, v] (k)}
 			<div class="f"><span class="l">{label(k)}</span><span class="v" class:mono={k === 'id' || /Id$|Url$|html|Name$/.test(k)}>{show(k, v) || 'empty'}</span></div>
 		{/each}
@@ -30,7 +30,7 @@
 {#each arrays as [k, rows] (k)}
 	{@const cols = colsOf(rows)}
 	<div class="sect">{label(k)} · {rows.length}</div>
-	<div class="subtable" data-anim>
+	<div class="subtable">
 		<table>
 			<thead><tr>{#each cols as c}<th>{label(c)}</th>{/each}</tr></thead>
 			<tbody>

@@ -6,23 +6,22 @@
 	import { eq } from '#lib/api.svelte.ts';
 	import { download } from '#lib/download.ts';
 	import { toast } from '#lib/toast.svelte.ts';
-	import { reveal } from '#lib/motion.ts';
+	import { settle } from '#lib/motion.ts';
 	import { tick, untrack } from 'svelte';
 
 	type Row = Record<string, unknown>;
 	let { id }: { id: string } = $props();
-	let depth = $state<'minimal' | 'partial' | 'complete'>('complete');
 	let view = $state<'Preview' | 'Details' | 'JSON'>('Preview');
 	let data = $state<Row | null>(null);
 	let error = $state<unknown>(null);
-	let loading = $state(true);
 	let box = $state<HTMLElement>();
 
 	async function load() {
-		loading = true; error = null;
-		try { data = await eq<Row>(`REST/2.0/assets/email/${id}`, { depth }); await tick(); reveal(box); } catch (e) { error = e; } finally { loading = false; }
+		error = null;
+		// The HTML only comes back at depth=complete, so the preview always asks for it.
+		try { data = await eq<Row>(`REST/2.0/assets/email/${id}`, { depth: 'complete' }); await tick(); settle(box); } catch (e) { error = e; }
 	}
-	$effect(() => { depth; untrack(load); });
+	$effect(() => { untrack(load); });
 
 	// Raw emails carry one `html` string. Responsive (design editor) emails come in parts.
 	const html = $derived.by(() => {
@@ -42,28 +41,23 @@
 {:else if !data}
 	<Loading />
 {:else}
-	<div class="scroll" bind:this={box} style:opacity={loading ? 0.5 : 1}>
-		<div class="dhead" data-anim>
+	<div class="scroll" bind:this={box}>
+		<div class="dhead">
 			<div class="big"><Icon name="mail" size={22} /></div>
-			<div><h4>{data.name}</h4><p>{data.subject ?? 'No subject at this depth'}{kind ? ` · ${kind}` : ''}</p></div>
+			<div><h4>{data.name}</h4><p>{data.subject || 'No subject'}{kind ? ` · ${kind}` : ''}</p></div>
 		</div>
 		<div class="tabs">
-			<div class="opt">View
-				<div class="seg" role="tablist" aria-label="View">{#each ['Preview', 'Details', 'JSON'] as v}<button role="tab" aria-selected={view === v} class:on={view === v} onclick={() => (view = v as typeof view)}>{v}</button>{/each}</div>
-			</div>
-			<div class="opt">Depth
-				<div class="seg" role="group" aria-label="Depth">{#each ['minimal', 'partial', 'complete'] as d}<button aria-pressed={depth === d} class:on={depth === d} onclick={() => (depth = d as typeof depth)}>{d}</button>{/each}</div>
-			</div>
+			<div class="seg" role="tablist" aria-label="View">{#each ['Preview', 'Details', 'JSON'] as v}<button role="tab" aria-selected={view === v} class:on={view === v} onclick={() => (view = v as typeof view)}>{v}</button>{/each}</div>
 		</div>
 		<div class="pane">
 			{#if view === 'Preview'}
 				{#if html}
-					<div class="frame" data-anim>
+					<div class="frame">
 						<div class="bar"><i></i><i></i><i></i><span>{data.senderName ?? ''} {data.senderEmail ? `<${data.senderEmail}>` : ''}</span></div>
 						<iframe title="Email preview" sandbox="" srcdoc={html}></iframe>
 					</div>
 				{:else}
-					<div class="note" data-anim>The HTML only comes back at <b>depth=complete</b>. Switch depth to see the preview.</div>
+					{#if data.plainText}<pre class="codebox plain">{data.plainText}</pre>{:else}<div class="note">This email has no HTML content yet.</div>{/if}
 				{/if}
 			{:else if view === 'Details'}
 				<Fields data={data} skip={['name', 'htmlContent', 'layout', 'style', 'plainText']} />

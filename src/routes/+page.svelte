@@ -51,7 +51,7 @@
 			<div class="brand"><Loupy size={26} />Loupe</div>
 			{#if info.demo}<span class="demo-pill">Demo data</span>{/if}
 			<div class="sp"></div>
-			<button class="btn" disabled={!strip.current} onclick={() => strip.current && openInfo(strip.current)}><Icon name="code" size={13} />Endpoint info</button>
+			<button class="btn" class:on={strip.infoAt() > 0} aria-pressed={strip.infoAt() > 0} disabled={!strip.current} onclick={() => strip.current && openInfo(strip.current)}><Icon name="code" size={13} />Endpoint info</button>
 			<div class="me">
 				<span class="av">{initials}</span>
 				<span class="who"><b>{info.company}\{info.user}</b><span>{info.host}</span></span>

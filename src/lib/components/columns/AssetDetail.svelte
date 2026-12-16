@@ -7,7 +7,7 @@
 	import { eq } from '#lib/api.svelte.ts';
 	import { childSource, itemPath, rowTitle, type Source } from '#lib/registry.ts';
 	import { strip, type Col } from '#lib/strip.svelte.ts';
-	import { reveal } from '#lib/motion.ts';
+	import { settle } from '#lib/motion.ts';
 	import { download } from '#lib/download.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { tick, untrack } from 'svelte';
@@ -24,7 +24,7 @@
 		try {
 			// Rows without a detail endpoint (Bulk definitions, countries, visitors) open the data we already have.
 			data = given ?? (await eq<Row>(path ?? itemPath(src, id), { depth: 'complete' }));
-			await tick(); reveal(box);
+			await tick(); settle(box);
 		} catch (e) { error = e; }
 	}
 	$effect(() => { id; untrack(load); });
@@ -49,12 +49,12 @@
 	<Loading />
 {:else}
 	<div class="scroll" bind:this={box}>
-		<div class="dhead" data-anim>
+		<div class="dhead">
 			<div class="big"><Icon name={src.icon} size={22} /></div>
 			<div><h4>{title}</h4><p>{[data.type ?? src.name, id ? `#${id}` : ''].filter(Boolean).join(' · ')}</p></div>
 		</div>
 		{#if (src.children?.length && id) || contactId}
-			<div class="related" data-anim>
+			<div class="related">
 				{#each id ? (src.children ?? []) : [] as c (c.label)}
 					<button class="btn sm" onclick={() => openChild(c)}><Icon name={c.icon} size={13} />{c.label}<Icon name="chev" size={11} /></button>
 				{/each}

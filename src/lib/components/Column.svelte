@@ -8,7 +8,7 @@
 	import ContactDetail from './columns/ContactDetail.svelte';
 	import Info from './columns/Info.svelte';
 	import { shortPath } from '#lib/format.ts';
-	import { slideIn } from '#lib/motion.ts';
+	import { enter } from '#lib/motion.ts';
 	import type { Col } from '#lib/strip.svelte.ts';
 	import type { Component } from 'svelte';
 
@@ -18,7 +18,7 @@
 	const Kind = $derived(KINDS[col.kind]);
 </script>
 
-<section class="col" class:last class:home={col.kind === 'home'} style:width="{col.width}px" use:slideIn aria-label={col.title}>
+<section class="col" class:last class:home={col.kind === 'home'} style:width="{col.width}px" use:enter={col.enter} aria-label={col.title}>
 	<header class="col-head">
 		<div class="ttl"><h3 title={col.title}>{col.title}</h3>{#if col.count}<span class="count">{col.count}</span>{/if}</div>
 		{#if col.path}<span class="chip-ep" title="/API/{col.path}"><b class:post={col.method === 'POST'} class:local={col.method === 'LOCAL'}>{col.method ?? 'GET'}</b>{shortPath(col.path)}</span>{/if}

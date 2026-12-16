@@ -46,6 +46,7 @@ select:focus-visible, .inp:focus-visible { outline: none; border-color: var(--ac
 .btn { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: #fff; display: inline-flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 550; white-space: nowrap; transition: background-color 0.15s; }
 .btn:disabled { opacity: 0.4; cursor: default; }
 .btn.blue { background: var(--accent); color: #fff; border-color: transparent; }
+.btn.on { background: var(--accent-soft, #eaf2ff); border-color: var(--accent); color: var(--accent); }
 @media (hover: hover) and (pointer: fine) {
 	.btn:hover:not(:disabled) { background: #f5f5f7; }
 	.btn.blue:hover:not(:disabled) { background: #0077ed; }

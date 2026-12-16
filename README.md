@@ -63,6 +63,7 @@ python3 tools/eloqua_sampler.py
 
 - Asks for company, username and password at runtime. The password is never saved.
 - Sends GET requests only. Nothing on the instance is created or changed.
+- Looks for real records instead of stopping at the first item: it tries up to `--tries` parents (default 15) until one has submissions, records, registrants or folder contents, keeps up to 3 items per type that show different content (raw and responsive emails, different canvas steps), and tries several contacts per activity type. `--contact-id` points it at a contact you know has activity.
 - Anonymizes in memory before writing anything. Keys, nesting, types, booleans and enum values (`type`, `depth`, `currentStatus`, ...) stay real; names, emails, phones, text, URLs, HTML text, IDs and dates are replaced.
 - The same real value always becomes the same fake value across all files, so IDs and references still match. The mapping uses a random per-run secret and is never stored.
 - Ends with a leak check that searches the output for any original value it replaced, and writes `manifest.json` with each endpoint's status.

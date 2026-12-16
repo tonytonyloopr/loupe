@@ -7,7 +7,7 @@
 	import { colorFor, fmtDate, initials } from '#lib/format.ts';
 	import { rowId } from '#lib/registry.ts';
 	import { download, autoCSV } from '#lib/download.ts';
-	import { reveal } from '#lib/motion.ts';
+	import { settle } from '#lib/motion.ts';
 	import { tick, untrack } from 'svelte';
 
 	type Row = Record<string, unknown>;
@@ -40,7 +40,7 @@
 			lists = Array.isArray(m) ? m : null;
 			// fieldValues ids match the id at the end of each Bulk field's uri: /contacts/fields/100001
 			if (f) fieldNames = Object.fromEntries(f.rows.map((x) => [rowId(x), { name: String(x.name), internal: String(x.internalName ?? '') }]));
-			await tick(); reveal(box);
+			await tick(); settle(box);
 		} catch (e) { error = e; }
 	}
 	$effect(() => { id; untrack(load); });
@@ -74,7 +74,7 @@
 	<Loading />
 {:else}
 	<div class="scroll" bind:this={box}>
-		<div class="dhead" data-anim>
+		<div class="dhead">
 			<div class="big" style:background={colorFor(id)} style:border-radius="50%">{initials(name)}</div>
 			<div><h4>{name}</h4><p>{[data.emailAddress, data.accountName].filter(Boolean).join(' · ')}</p></div>
 		</div>
@@ -89,15 +89,15 @@
 			{:else if view === 'Fields'}
 				{#if values.length}
 					<div class="sect" style="margin-top:0">{values.length} fields with a value{empty ? `, ${empty} empty` : ''}</div>
-					<div class="subtable" data-anim>
+					<div class="subtable">
 						<table><thead><tr><th>Field</th><th>Value</th><th>Internal name</th></tr></thead>
 							<tbody>{#each values as v (v.id)}<tr><td>{v.field}</td><td>{v.value}</td><td class="id">{v.internal || v.id}</td></tr>{/each}</tbody></table>
 					</div>
-				{:else}<div class="note">No field values at this depth.</div>{/if}
+				{:else}<div class="note">This contact has no field values.</div>{/if}
 			{:else if view === 'Lists'}
 				{#if lists?.length}
 					<div class="sect" style="margin-top:0">Member of {lists.length} shared lists</div>
-					<div class="subtable" data-anim>
+					<div class="subtable">
 						<table><thead><tr><th>List</th><th>ID</th></tr></thead>
 							<tbody>{#each lists as l (l.id)}<tr><td>{l.name}</td><td class="id">{l.id}</td></tr>{/each}</tbody></table>
 					</div>
@@ -115,7 +115,7 @@
 				{#if aLoading}<Loading rows={4} />
 				{:else if aError}<ErrorNote error={aError} retry={fetchActs} />
 				{:else if actRows.length}
-					<div class="subtable" data-anim>
+					<div class="subtable">
 						<table><thead><tr><th>When</th><th>Asset</th><th>Type</th><th>Details</th></tr></thead>
 							<tbody>{#each actRows as a, i (i)}<tr><td>{a.when}</td><td>{a.asset}</td><td>{a.type}</td><td>{a.extra}</td></tr>{/each}</tbody></table>
 					</div>

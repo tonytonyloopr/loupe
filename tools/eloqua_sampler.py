@@ -21,6 +21,7 @@ Usage:
     pip install faker          # optional; makes fakes look realistic
     python3 eloqua_sampler.py
     python3 eloqua_sampler.py --out ./eloqua-samples --contact-id 12345
+    python3 eloqua_sampler.py --tries 30     # look harder for records and variants
 
 You will be asked for company, username and password. The password is read
 with getpass, used only for this run, and never written anywhere.
@@ -119,15 +120,32 @@ LISTS: list[tuple[str, str, str | None]] = [
 # Single calls that need no id
 SINGLES: list[tuple[str, str]] = [
     ("currentUser", f"{REST}/system/user/current"),
-    ("emailFolderRootContents", f"{REST}/assets/email/folder/root/contents"),
-    ("formFolderRootContents", f"{REST}/assets/form/folder/root/contents"),
 ]
 
-# Children of the first item of a list: (name, parent list name, path with {id})
+# Folder trees: (name prefix, base). Root contents plus the first subfolder that has something in it.
+FOLDER_BASES: list[tuple[str, str]] = [
+    ("email", "email"), ("form", "form"), ("campaign", "campaign"), ("landingPage", "landingPage"),
+    ("program", "program"), ("image", "image"), ("hyperlink", "hyperlink"), ("sms", "sms"),
+    ("contactList", "contact/list"), ("contactFilter", "contact/filter"), ("contactSegment", "contact/segment"),
+]
+
+# Items whose shape changes with their content: keep up to 3 items that each add something new.
+# Key -> function returning the "kinds" an item contains.
+def _kinds_html(x):
+    h = x.get("htmlContent") if isinstance(x, dict) else None
+    return {str(h.get("type"))} if isinstance(h, dict) else set()
+def _kinds_elements(x):
+    els = x.get("elements") if isinstance(x, dict) else None
+    return {str(e.get("type")) for e in els if isinstance(e, dict)} if isinstance(els, list) else set()
+def _kinds_form(x):
+    return _kinds_elements(x) | {str(p.get("type")) for p in (x.get("processingSteps") or []) if isinstance(p, dict)}
+VARIANTS = {"emails": _kinds_html, "landingPages": _kinds_html, "campaigns": _kinds_elements,
+            "programs": _kinds_elements, "contactSegments": _kinds_elements, "forms": _kinds_form}
+
+# Children of a list's items: (name, parent list name, path with {id}).
+# The sampler tries several parents until one returns records, so an empty first item
+# does not leave the sample empty.
 CHILDREN: list[tuple[str, str, str]] = [
-    ("emailFolderContents", "emailFolders", f"{REST}/assets/email/folder/{{id}}/contents"),
-    ("formFolderContents", "formFolders", f"{REST}/assets/form/folder/{{id}}/contents"),
-    ("campaignFolderContents", "campaignFolders", f"{REST}/assets/campaign/folder/{{id}}/contents"),
     ("customObjectRecords", "customObjects", f"{REST}/data/customObject/{{id}}/instances"),
     ("formSubmissions", "forms", f"{REST}/data/form/{{id}}"),
     ("eventRegistrants", "eventRegistrations", f"{REST}/data/eventRegistration/{{id}}/instances"),
@@ -138,8 +156,11 @@ CHILDREN: list[tuple[str, str, str]] = [
 ]
 
 # Contact activity types for /data/activities/contact/{id}/{type}
-ACTIVITY_TYPES = ["emailSend", "emailOpen", "emailClickThrough", "emailSubscribe",
-                  "emailUnsubscribe", "formSubmit", "webVisit", "pageView", "campaignMembership"]
+# Oracle's docs do not list the allowed values, so a few spellings are probed: the manifest
+# records which ones your instance accepts (200) and which it rejects (400).
+ACTIVITY_TYPES = ["emailSend", "emailOpen", "emailClickThrough", "emailClickthrough", "emailSubscribe",
+                  "emailUnsubscribe", "bounceback", "formSubmit", "webVisit", "pageView",
+                  "campaignMembership"]
 
 # Endpoints whose strings are schema, not data: their names/labels are kept.
 SCHEMA_ENDPOINTS = {"campaignFields", "visitorFields", "countries", "bulkContactFields",
@@ -541,6 +562,46 @@ def discover(auth: str) -> str:
 # Run
 # ---------------------------------------------------------------------------
 
+def ids_in(data) -> list[str]:
+    """Every row id in a list response (id, or the last part of a Bulk uri)."""
+    out = []
+    els = data.get("elements") or data.get("items") if isinstance(data, dict) else data
+    for e in els if isinstance(els, list) else []:
+        if not isinstance(e, dict):
+            continue
+        v = e.get("id") or e.get("uri")
+        if isinstance(v, str) and v.startswith("/"):
+            v = v.rstrip("/").split("/")[-1]
+        if v is not None:
+            out.append(str(v))
+    return out
+
+
+def has_rows(data) -> bool:
+    els = data.get("elements") if isinstance(data, dict) and "elements" in data else (
+        data.get("items") if isinstance(data, dict) else data)
+    return isinstance(els, list) and len(els) > 0
+
+
+def contact_ids(samples: dict, limit: int) -> list[str]:
+    """Distinct contactId values seen in any raw response (kept in memory only)."""
+    found: list[str] = []
+    def walk(o):
+        if len(found) >= limit:
+            return
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k in ("contactId", "ContactId", "submittedByContactId") and v not in (None, "", "0") and str(v) not in found:
+                    found.append(str(v))
+                walk(v)
+        elif isinstance(o, list):
+            for x in o:
+                walk(x)
+    for data in samples.values():
+        walk(data)
+    return found[:limit]
+
+
 def first_id(data) -> str | None:
     if isinstance(data, dict):
         els = data.get("elements") or data.get("items")
@@ -549,29 +610,6 @@ def first_id(data) -> str | None:
             if isinstance(v, str) and v.startswith("/"):
                 v = v.rstrip("/").split("/")[-1]
             return str(v) if v is not None else None
-    return None
-
-
-def find_contact_id(samples: dict) -> str | None:
-    """Look for a real contactId inside raw responses (kept in memory only)."""
-    def walk(o):
-        if isinstance(o, dict):
-            for k, v in o.items():
-                if k in ("contactId", "ContactId") and v not in (None, "", "0"):
-                    return str(v)
-                r = walk(v)
-                if r:
-                    return r
-        elif isinstance(o, list):
-            for x in o:
-                r = walk(x)
-                if r:
-                    return r
-        return None
-    for data in samples.values():
-        r = walk(data)
-        if r:
-            return r
     return None
 
 
@@ -586,6 +624,8 @@ def main() -> None:
     ap.add_argument("--out", default="eloqua-samples", help="output folder (default: ./eloqua-samples)")
     ap.add_argument("--count", type=int, default=3, help="records per list call (default 3)")
     ap.add_argument("--contact-id", help="a contact id to sample contact detail and activities")
+    ap.add_argument("--tries", type=int, default=15,
+                    help="how many items to try when looking for records, variants and activity (default 15)")
     ap.add_argument("--test-base", help=argparse.SUPPRESS)  # local testing only
     a = ap.parse_args()
 
@@ -608,8 +648,8 @@ def main() -> None:
     manifest: list[dict] = []
     pending: dict[str, tuple[object, bool]] = {}   # anonymized, not yet swept or written
 
-    def take(name: str, path: str, params: dict | None = None, schema: bool = False) -> None:
-        status, data = api.get(path, params)
+    def take(name: str, path: str, params: dict | None = None, schema: bool = False, got=None):
+        status, data = got if got is not None else api.get(path, params)
         raw[name] = data
         entry = {"name": name, "path": re.sub(r"/\d+(?=/|$)", "/{id}", path), "params": params or {},
                  "status": status, "ok": status == 200}
@@ -626,37 +666,89 @@ def main() -> None:
         mark = "ok " if entry["ok"] else f"{status or 'ERR'}"
         print(f"  {mark:>4}  {name:<30} {entry['path']}")
         manifest.append(entry)
+        return status, data
+
+    def pool(path: str) -> list[str]:
+        """Ids to try, from an unsaved minimal list call."""
+        params = {"limit": a.tries} if path.startswith(BULK) else {"count": a.tries, "depth": "minimal"}
+        st, data = api.get(path, params)
+        return ids_in(data) if st == 200 else []
 
     lp = {"count": a.count, "depth": "complete"}
     print("Lists and items")
+    ipaths = {name: ipath for name, _, ipath in LISTS}
+    lpaths = {name: lpath for name, lpath, _ in LISTS}
     for name, lpath, ipath in LISTS:
         take(name, lpath, lp if lpath.startswith(REST) else {"limit": a.count})
         fid = first_id(raw.get(name))
-        if ipath and fid:
+        if not (ipath and fid):
+            continue
+        if name not in VARIANTS:
             take(f"{name}Item", ipath.replace("{id}", urllib.parse.quote(fid)), {"depth": "complete"})
+            continue
+        # Walk several items and keep the ones that show a new kind of content.
+        seen: set[str] = set()
+        kept = 0
+        for i in pool(lpath) or [fid]:
+            got = api.get(ipath.replace("{id}", urllib.parse.quote(i)), {"depth": "complete"})
+            kinds = VARIANTS[name](got[1]) if got[0] == 200 else set()
+            if kept and not (kinds - seen):
+                continue
+            seen |= kinds
+            take(f"{name}Item" + (f"{kept + 1}" if kept else ""), ipath.replace("{id}", i), {"depth": "complete"}, got=got)
+            kept += 1
+            if kept >= 3:
+                break
 
     print("\nSingle calls")
     for name, path in SINGLES:
-        take(name, path, {"count": a.count, "depth": "complete"} if path.endswith("contents") else {"depth": "complete"})
+        take(name, path, {"depth": "complete"})
 
-    print("\nChild records")
+    print("\nFolder trees")
+    for prefix, base in FOLDER_BASES:
+        cp = {"count": a.count, "depth": "complete"}
+        take(f"{prefix}FolderRootContents", f"{REST}/assets/{base}/folder/root/contents", cp)
+        got = None
+        for fid in pool(f"{REST}/assets/{base}/folders")[: a.tries]:
+            got = (api.get(f"{REST}/assets/{base}/folder/{fid}/contents", cp), fid)
+            if got[0][0] == 200 and has_rows(got[0][1]):
+                break
+        if got:
+            take(f"{prefix}FolderContents", f"{REST}/assets/{base}/folder/{got[1]}/contents", cp, got=got[0])
+
+    print("\nChild records (trying up to --tries parents until one has records)")
     for name, parent, path in CHILDREN:
-        fid = first_id(raw.get(parent))
-        if not fid:
+        ids = pool(lpaths[parent]) if parent in lpaths else []
+        if not ids:
             print(f"  skip  {name:<30} (no {parent} found)")
             continue
         params = {"limit": a.count} if path.startswith(BULK) else {"count": a.count, "depth": "complete"}
-        take(name, path.replace("{id}", urllib.parse.quote(fid)), params)
+        got = None
+        for i in ids:
+            got = (api.get(path.replace("{id}", urllib.parse.quote(i)), params), i)
+            if got[0][0] == 200 and has_rows(got[0][1]):
+                break
+        take(name, path.replace("{id}", got[1]), params, got=got[0])
+        if name in ("customObjectRecords", "eventRegistrants") and has_rows(got[0][1]):
+            rid = first_id(got[0][1])
+            item = path.replace("{id}", got[1]).replace("/instances", f"/instance/{rid}")
+            take(f"{name}Item", item, {"depth": "complete"})
 
-    cid = a.contact_id or find_contact_id(raw)
+    cids = [a.contact_id] if a.contact_id else contact_ids(raw, a.tries)
     print("\nContact")
-    if cid:
-        take("contactItem", f"{REST}/data/contact/{cid}", {"depth": "complete"})
-        take("contactMembership", f"{REST}/data/contact/{cid}/membership")
+    if cids:
+        take("contactItem", f"{REST}/data/contact/{cids[0]}", {"depth": "complete"})
+        take("contactMembership", f"{REST}/data/contact/{cids[0]}/membership")
         end = int(time.time())
+        ap_ = {"startAt": end - 365 * 86400, "endAt": end, "count": a.count, "depth": "complete"}
         for t in ACTIVITY_TYPES:
-            take(f"activity_{t}", f"{REST}/data/activities/contact/{cid}/{t}",
-                 {"startAt": end - 365 * 86400, "endAt": end, "count": a.count, "depth": "complete"})
+            # Try each contact until one has this activity; a 400 means the type name is wrong.
+            got, used = None, cids[0]
+            for c in cids:
+                got, used = api.get(f"{REST}/data/activities/contact/{c}/{t}", ap_), c
+                if got[0] != 200 or has_rows(got[1]):
+                    break
+            take(f"activity_{t}", f"{REST}/data/activities/contact/{used}/{t}", ap_, got=got)
     else:
         print("  skip  no contact id found; pass --contact-id to sample contact activities")
 

@@ -40,11 +40,11 @@
 </script>
 
 {#if nodes.length}
-	<div class="legend" data-anim>
+	<div class="legend">
 		{#each kinds as k}<span class="lg {k}"><i></i>{LABEL[k]}</span>{/each}
 		<span class="cnt">{nodes.length} steps · {edges.length} connections</span>
 	</div>
-	<div class="canvas" data-anim>
+	<div class="canvas">
 		<svg viewBox="{box.x} {box.y} {box.w} {box.h}" style:min-width="{Math.min(box.w * 0.75, 1400)}px" role="img" aria-label="Canvas with {nodes.length} steps">
 			<defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#aeaeb2" /></marker></defs>
 			{#each edges as e, i (i)}
@@ -62,7 +62,7 @@
 		</svg>
 	</div>
 {:else}
-	<div class="note">This canvas has no steps with positions at this depth.</div>
+	<div class="note">This canvas has no steps yet.</div>
 {/if}
 
 <style>

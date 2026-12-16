@@ -1,6 +1,6 @@
 <script lang="ts" generics="T">
 	import Icon from './Icon.svelte';
-	import { reveal } from '#lib/motion.ts';
+	import { cascade } from '#lib/motion.ts';
 	import { tick } from 'svelte';
 
 	interface Item { key: string; title: string; sub?: string; meta?: string; icon?: string; folder?: boolean; raw: T }
@@ -8,15 +8,18 @@
 	let active = $state<string | null>(null);
 	let box: HTMLElement;
 
+	// Cascade once, on the first rows this column shows. Search and paging just update.
+	let shown = false;
 	$effect(() => {
-		items;
-		tick().then(() => reveal(box));
+		if (shown || !items.length) return;
+		shown = true;
+		tick().then(() => cascade(box));
 	});
 </script>
 
 <div class="rows" bind:this={box}>
 	{#each items as it (it.key)}
-		<button class="row" class:active={active === it.key} data-anim onclick={() => { active = it.key; onopen(it); }}>
+		<button class="row" class:active={active === it.key} onclick={() => { active = it.key; onopen(it); }}>
 			<span class="ri" class:folder={it.folder}><Icon name={it.icon ?? 'file'} size={16} /></span>
 			<span class="rl">
 				<span class="rt">{it.title}</span>

@@ -13,6 +13,8 @@ export interface Col {
 	width: number;
 	props?: Record<string, unknown>;
 	count?: string;
+	/** How the column arrives: 'slide' when it is new, 'swap' when it replaces one at the same level. */
+	enter?: 'slide' | 'swap';
 }
 
 let seq = 0;
@@ -22,8 +24,14 @@ class Strip {
 	current = $state<Endpoint | null>(null);
 
 	/** Open a column at `level`, dropping everything to its right (Finder behaviour). */
-	open(level: number, col: Omit<Col, 'key'>) {
-		this.cols = [...this.cols.slice(0, level), { ...col, key: `c${++seq}` }];
+	open(level: number, col: Omit<Col, 'key' | 'enter'>) {
+		const enter = level < this.cols.length ? 'swap' : 'slide';
+		this.cols = [...this.cols.slice(0, level), { ...col, key: `c${++seq}`, enter }];
+	}
+	/** Index of the trailing Endpoint info column, or -1. */
+	infoAt() {
+		const i = this.cols.length - 1;
+		return i > 0 && this.cols[i].crumb === 'Info' ? i : -1;
 	}
 	truncate(n: number) {
 		n = Math.max(1, n);

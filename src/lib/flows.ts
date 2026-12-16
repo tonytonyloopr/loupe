@@ -20,7 +20,9 @@ export function openEndpoint(ep: Endpoint) {
 	}
 }
 
-/** "Endpoint info" button: shows what the current endpoint is, at the end of the strip. */
+/** "Endpoint info" button: toggles one info column at the end of the strip. */
 export function openInfo(ep: Endpoint) {
-	strip.open(strip.cols.length, { kind: 'info', title: `${ep.name} info`, crumb: 'Info', method: ep.method ?? (ep.cat === 'rep' ? 'LOCAL' : 'GET'), path: ep.path ?? ep.list, width: 480, props: { ep } });
+	const at = strip.infoAt();
+	if (at > 0 && (strip.cols[at].props as { ep?: Endpoint } | undefined)?.ep?.id === ep.id) return strip.truncate(at);
+	strip.open(at > 0 ? at : strip.cols.length, { kind: 'info', title: `${ep.name} info`, crumb: 'Info', method: ep.method ?? (ep.cat === 'rep' ? 'LOCAL' : 'GET'), path: ep.path ?? ep.list, width: 480, props: { ep } });
 }
