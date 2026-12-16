@@ -52,6 +52,23 @@ src/
     api/eloqua/[...path]/     the proxy
 ```
 
+## Sampling your instance's real response shapes
+
+`tools/eloqua_sampler.py` is a read-only script that calls every Eloqua 2.0 GET endpoint (Application and Bulk metadata) on your instance and saves **anonymized** copies of the responses, so the UI can be built against real structures without sharing real data.
+
+```bash
+pip install faker            # optional, nicer fake values
+python3 tools/eloqua_sampler.py
+```
+
+- Asks for company, username and password at runtime. The password is never saved.
+- Sends GET requests only. Nothing on the instance is created or changed.
+- Anonymizes in memory before writing anything. Keys, nesting, types, booleans and enum values (`type`, `depth`, `currentStatus`, ...) stay real; names, emails, phones, text, URLs, HTML text, IDs and dates are replaced.
+- The same real value always becomes the same fake value across all files, so IDs and references still match. The mapping uses a random per-run secret and is never stored.
+- Ends with a leak check that searches the output for any original value it replaced, and writes `manifest.json` with each endpoint's status.
+
+Output goes to `./eloqua-samples/` (git-ignored). Skim it before sharing.
+
 ## Milestones
 
 | | Scope | Status |
