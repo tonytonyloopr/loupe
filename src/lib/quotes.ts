@@ -1,0 +1,3 @@
+export const QUOTES: string[] = ["Warming up the pod hamsters…","Asking Eloqua nicely. Twice.","Convincing 1,000 records to share one page…","Untangling segment spaghetti…","Bribing the Bulk API with coffee…","Counting opens. Some were bots. Shh.","Polling /syncs… are we there yet?","Translating JSON into human…","depth=complete, patience=partial.","Hunting the email called FINAL_v7_REAL…","Reticulating picklists…","Teaching custom objects some manners…","Opening the Archive folder nobody opens…","Lead score A1. Vibes immaculate.","Negotiating with a rate limiter…","Somewhere a form is missing a required field…","Polishing the lens…"];
+
+export const quote = (): string => QUOTES[Math.floor(Math.random() * QUOTES.length)];
