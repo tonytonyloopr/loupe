@@ -162,6 +162,10 @@ KEEP_KEYS = {
 KEEP_NUMBER_KEYS = {"page", "pageSize", "total", "count", "depth", "order", "position",
                     "size", "width", "height", "x", "y", "index", "version"}
 
+# Letters in any script, plus Indic/Thai vowel signs (combining marks are not \w)
+_LETTER = r"(?:[^\W\d_]|[\u0300-\u036f\u0900-\u0dff\u0e00-\u0e7f])"
+WORD_RE_NODIGIT = re.compile(_LETTER + "+")
+WORD_RE = re.compile(_LETTER + r"+|\d+")
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 URL_RE = re.compile(r"https?://[^\s\"'<>()]+")
 HTML_RE = re.compile(r"<\s*[a-zA-Z!/][^>]*>")
@@ -258,7 +262,7 @@ class Anonymizer:
         if e in self.map:
             return self.map[e]
         local, _, dom = e.partition("@")
-        fl = re.sub(r"[A-Za-z]+", lambda m: self._word(m.group(0).capitalize()).lower(), local)
+        fl = re.sub(WORD_RE_NODIGIT, lambda m: self._word(m.group(0).capitalize()).lower(), local)
         fl = re.sub(r"\d+", lambda m: self._digits(m.group(0), "mail"), fl)
         return self._remember(e, f"{fl}@{self.domain(dom)}")
 
@@ -288,7 +292,7 @@ class Anonymizer:
             if tok.isdigit():
                 return self._digits(tok, "txtnum")
             return self._word(tok)
-        return re.sub(r"[A-Za-zÀ-ÿ]+|\d+", rep, s)
+        return re.sub(WORD_RE, rep, s)
 
     def text(self, s: str) -> str:
         if s in self.map:
@@ -477,6 +481,12 @@ def find_contact_id(samples: dict) -> str | None:
 
 
 def main() -> None:
+    # Windows consoles default to cp1252; never crash on a non-Latin name.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="eloqua-samples", help="output folder (default: ./eloqua-samples)")
     ap.add_argument("--count", type=int, default=3, help="records per list call (default 3)")
@@ -510,7 +520,7 @@ def main() -> None:
         if status == 200 and data is not None:
             safe = anon.value("", data, schema or name in SCHEMA_ENDPOINTS or
                               name.replace("Item", "") in SCHEMA_ENDPOINTS)
-            (out / f"{name}.json").write_text(json.dumps(safe, indent=2, ensure_ascii=False))
+            (out / f"{name}.json").write_text(json.dumps(safe, indent=2, ensure_ascii=False), encoding="utf-8")
             entry["file"] = f"{name}.json"
             if isinstance(data, dict):
                 for k in ("total", "pageSize", "page"):
@@ -560,7 +570,7 @@ def main() -> None:
     leaks = 0
     originals = sorted((o for o in anon.replaced if len(o) >= 5), key=len, reverse=True)
     for f in sorted(out.glob("*.json")):
-        txt = f.read_text()
+        txt = f.read_text(encoding="utf-8")
         for o in originals:
             if o in txt and len(o) < 400:
                 leaks += 1
@@ -578,7 +588,7 @@ def main() -> None:
         "faker": bool(anon.faker),
         "note": "Values are anonymized. Keys, structure and enum values are real.",
         "endpoints": manifest,
-    }, indent=2))
+    }, indent=2), encoding="utf-8")
 
     ok = sum(1 for m in manifest if m["ok"])
     print(f"\nDone. {ok}/{len(manifest)} calls returned data, {api.calls} requests.")
