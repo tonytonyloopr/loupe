@@ -168,7 +168,15 @@ WORD_RE_NODIGIT = re.compile(_LETTER + "+")
 WORD_RE = re.compile(_LETTER + r"+|\d+")
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 URL_RE = re.compile(r"https?://[^\s\"'<>()]+")
-HTML_RE = re.compile(r"<\s*[a-zA-Z!/][^>]*>")
+# A real tag: name first, no stray "<" inside, so text is never mistaken for a tag.
+HTML_RE = re.compile(r"<!--.*?-->|<![^<>]*>|</?[a-zA-Z][\w:-]*(?:\s[^<>]*)?/?>", re.S)
+# Attribute values that are layout, not content. Every other attribute value is replaced.
+KEEP_ATTRS = {"width", "height", "align", "valign", "target", "type", "rel", "border",
+              "cellpadding", "cellspacing", "bgcolor", "color", "dir", "lang", "colspan",
+              "rowspan", "method", "charset", "name", "role", "tabindex", "frameborder",
+              "scrolling", "http-equiv", "media", "size", "maxlength", "enctype"}
+# Hosts that belong to the platform, not to you.
+PLATFORM_HOSTS = ("w3.org", "en25.com", "eloqua.com", "example")
 PHONE_RE = re.compile(r"^\+?[\d\s().-]{7,}$")
 EPOCH_RE = re.compile(r"^\d{9,10}$")
 NUM_RE = re.compile(r"^-?\d+$")
@@ -192,6 +200,14 @@ class Anonymizer:
         self.domains: dict[str, str] = {}
         self.date_shift = (int.from_bytes(secrets.token_bytes(2), "big") % 400 + 30) * 86400
         self.words: dict[str, str] = {}
+        self.orig_tokens: set[str] = set()   # words seen in values that must change
+        self.keep_tokens: set[str] = set()   # words that are structure (keys, tags, enums)
+        self.orig_hosts: set[str] = set()    # hosts seen in original values
+        # URL schemes, file types and markup words carry no data
+        self.keep_tokens |= {"http", "https", "mailto", "tel", "www", "com", "org", "net", "example",
+                             "html", "htm", "png", "jpg", "jpeg", "gif", "svg", "webp", "pdf", "css",
+                             "js", "php", "aspx", "ico", "nbsp", "amp", "quot", "apos", "utm",
+                             "elq", "elqTrackId".lower(), "elqTrack".lower(), "eloqua", "true", "false", "null"}
         self.replaced: set[str] = set()   # originals, for the leak check
         self.faker = Faker() if Faker else None
 
@@ -281,8 +297,10 @@ class Anonymizer:
                 segs.append(self._text(stem) + "." + ext)
             else:
                 segs.append(self._text(seg))
-        q = urllib.parse.urlencode(
-            [(k, self._text(v)) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)])
+        pairs = urllib.parse.parse_qsl(p.query, keep_blank_values=True)
+        for k, _ in pairs:
+            self._keep(k)
+        q = urllib.parse.urlencode([(k, self._text(v)) for k, v in pairs])
         return self._remember(u, urllib.parse.urlunsplit((p.scheme, host, "/".join(segs), q, "")))
 
     def _text(self, s: str) -> str:
@@ -307,13 +325,25 @@ class Anonymizer:
     def html(self, s: str) -> str:
         if s in self.map:
             return self.map[s]
-        out, pos = [], 0
+        out, pos, raw = [], 0, False
         for m in HTML_RE.finditer(s):
-            out.append(self._html_text(s[pos:m.start()]))
-            out.append(self._tag(m.group(0)))
+            chunk = s[pos:m.start()]
+            out.append(self._urls_only(chunk) if raw else self._html_text(chunk))
+            tag = m.group(0)
+            out.append(self._tag(tag))
+            name = re.match(r"</?([a-zA-Z][\w:-]*)", tag)
+            if name and name.group(1).lower() in ("style", "script"):
+                raw = not tag.startswith("</")
             pos = m.end()
-        out.append(self._html_text(s[pos:]))
+        out.append(self._urls_only(s[pos:]) if raw else self._html_text(s[pos:]))
         return self._remember(s, "".join(out))
+
+    def _urls_only(self, t: str) -> str:
+        """CSS/JS: keep the code, replace URLs and emails (the final sweep handles words)."""
+        def fake(x: str) -> bool:
+            return ".example" in x.lower()
+        t = URL_RE.sub(lambda u: u.group(0) if fake(u.group(0)) else self.url(u.group(0)), t)
+        return EMAIL_RE.sub(lambda e: e.group(0) if fake(e.group(0)) else self.email(e.group(0)), t)
 
     def _html_text(self, t: str) -> str:
         if not t.strip():
@@ -325,17 +355,28 @@ class Anonymizer:
     def _tag(self, tag: str) -> str:
         if tag.startswith("<!--"):
             return "<!-- -->"
-        if re.match(r"<\s*(style|script)\b", tag, re.I):
-            return tag
+        if tag.startswith("<!"):
+            return tag  # doctype
+        name = re.match(r"</?([a-zA-Z][\w:-]*)", tag)
+        if name:
+            self._keep(name.group(1))
+
         def attr(m: re.Match) -> str:
-            name, q, val = m.group(1), m.group(2), m.group(3)
-            if name.lower() in ("href", "src", "action", "background"):
-                val = URL_RE.sub(lambda u: self.url(u.group(0)), val)
-                val = EMAIL_RE.sub(lambda e: self.email(e.group(0)), val)
-            elif name.lower() in ("alt", "title", "value", "placeholder", "content", "data-name"):
-                val = self.text(val)
-            return f"{name}={q}{val}{q}"
-        return re.sub(r"([\w:-]+)=([\"'])(.*?)\2", attr, tag)
+            an, q, val = m.group(1), m.group(2), m.group(3)
+            self._keep(an)
+            low = an.lower()
+            if low in KEEP_ATTRS:
+                return m.group(0)
+            if low == "style":
+                val = self._urls_only(val)
+                val = re.sub(r"(font-family\s*:\s*)([^;\\\"']+)", lambda f: f.group(1) + self.text(f.group(2)), val)
+            else:
+                val = self.text(val)  # href, src, alt, title, class, id, data-*, ...
+            return f"{an}={q}{val}{q}"
+        # quotes may be backslash-escaped when HTML is stored inside JSON: href=\"...\"
+        tag = re.sub(r"([\w:-]+)\s*=\s*(\\*[\"'])(.*?)\2", attr, tag, flags=re.S)
+        # anything left unquoted: URLs and emails still go
+        return self._urls_only(tag) if ("://" in tag or "@" in tag) else tag
 
     def person(self, key: str, s: str) -> str:
         # word-wise, so "Priya Raman" here matches "Priya" in any other field
@@ -351,8 +392,49 @@ class Anonymizer:
                                            "abcdef"[self._h(s + str(i), "g") % 6] if c.isalpha() else c
                                            for i, c in enumerate(s)))
 
+    def _keep(self, word: str) -> None:
+        for t in WORD_RE_NODIGIT.findall(word):
+            self.keep_tokens.add(t.lower())
+
+    def _collect(self, s: str) -> None:
+        for u in URL_RE.findall(s):
+            h = (urllib.parse.urlsplit(u.replace("\\", "")).hostname or "").lower()
+            if h and not h.endswith(PLATFORM_HOSTS):
+                self.orig_hosts.add(h)
+        s = re.sub(r"&#?\w+;", " ", s)  # entity names are not data
+        for t in WORD_RE_NODIGIT.findall(s):
+            if len(t) >= 3:
+                self.orig_tokens.add(t.lower())
+
     def epoch(self, s: str) -> str:
         return str(int(s) - self.date_shift)
+
+    # -- final sweep ------------------------------------------------------
+    def sweep(self, v, key: str = "", schema: bool = False):
+        """Second pass over the anonymized output. Any word that appeared in a value
+        that had to change, and that is not a key, tag or enum name, is replaced
+        wherever it still shows up. URLs on hosts that are not fake get replaced too."""
+        bad = self.orig_tokens - self.keep_tokens
+        def fix(s: str) -> str:
+            def host_fix(m: re.Match) -> str:
+                host = (urllib.parse.urlsplit(m.group(0)).hostname or "").lower()
+                return self.url(m.group(0)) if host in self.orig_hosts else m.group(0)
+            s = URL_RE.sub(host_fix, s)
+            return WORD_RE_NODIGIT.sub(
+                lambda w: self._word(w.group(0)) if w.group(0).lower() in bad else w.group(0), s)
+        def walk(x, k):
+            if isinstance(x, dict):
+                return {kk: walk(vv, kk) for kk, vv in x.items()}
+            if isinstance(x, list):
+                return [walk(i, k) for i in x]
+            if isinstance(x, str) and x and not (k in KEEP_KEYS or (schema and k in SCHEMA_KEEP_KEYS)):
+                return fix(x)
+            return x
+        return walk(v, key)
+
+    def leftovers(self, text: str) -> list[str]:
+        bad = self.orig_tokens - self.keep_tokens - set(self.words.values())
+        return sorted({w for w in WORD_RE_NODIGIT.findall(text) if w.lower() in bad and len(w) >= 4})
 
     # -- tree walk --------------------------------------------------------
     PERSON_KEYS = re.compile(
@@ -364,6 +446,8 @@ class Anonymizer:
         if v is None or isinstance(v, bool):
             return v
         if isinstance(v, dict):
+            for k in v:
+                self._keep(k)
             return {k: self.value(k, x, schema) for k, x in v.items()}
         if isinstance(v, list):
             return [self.value(key, x, schema) for x in v]
@@ -378,7 +462,18 @@ class Anonymizer:
         if not isinstance(v, str) or v == "":
             return v
         if key in KEEP_KEYS or (schema and key in SCHEMA_KEEP_KEYS):
+            self._keep(v)
             return v
+        st = v.lstrip()
+        if st[:1] in "{[" and len(st) > 1:
+            # JSON stored as a string (e.g. the email designer's layout): anonymize inside it
+            try:
+                inner = json.loads(v)
+            except ValueError:
+                inner = None
+            if isinstance(inner, (dict, list)):
+                return json.dumps(self.value(key, inner, schema), ensure_ascii=False, separators=(",", ":"))
+        self._collect(v)
         if key.lower().endswith("uri") and v.startswith("/"):
             # keep the path shape, map embedded ids the same way as "id" fields
             return re.sub(r"\d+", lambda m: self.ident(m.group(0)), v)
@@ -511,6 +606,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     raw: dict[str, object] = {}       # in memory only, never written
     manifest: list[dict] = []
+    pending: dict[str, tuple[object, bool]] = {}   # anonymized, not yet swept or written
 
     def take(name: str, path: str, params: dict | None = None, schema: bool = False) -> None:
         status, data = api.get(path, params)
@@ -518,9 +614,8 @@ def main() -> None:
         entry = {"name": name, "path": re.sub(r"/\d+(?=/|$)", "/{id}", path), "params": params or {},
                  "status": status, "ok": status == 200}
         if status == 200 and data is not None:
-            safe = anon.value("", data, schema or name in SCHEMA_ENDPOINTS or
-                              name.replace("Item", "") in SCHEMA_ENDPOINTS)
-            (out / f"{name}.json").write_text(json.dumps(safe, indent=2, ensure_ascii=False), encoding="utf-8")
+            sch = schema or name in SCHEMA_ENDPOINTS or name.replace("Item", "") in SCHEMA_ENDPOINTS
+            pending[name] = (anon.value("", data, sch), sch)
             entry["file"] = f"{name}.json"
             if isinstance(data, dict):
                 for k in ("total", "pageSize", "page"):
@@ -561,25 +656,43 @@ def main() -> None:
         end = int(time.time())
         for t in ACTIVITY_TYPES:
             take(f"activity_{t}", f"{REST}/data/activities/contact/{cid}/{t}",
-                 {"startDate": end - 365 * 86400, "endDate": end, "count": a.count})
+                 {"startAt": end - 365 * 86400, "endAt": end, "count": a.count, "depth": "complete"})
     else:
         print("  skip  no contact id found; pass --contact-id to sample contact activities")
 
-    # Leak check: no original replaced value may appear in any written file.
-    print("\nChecking the output for leftovers...")
+    # Final sweep across every response, then write. Nothing raw ever reaches disk.
+    print("\nSweeping all responses for leftover words, then writing...")
+    for name, (safe, sch) in pending.items():
+        (out / f"{name}.json").write_text(
+            json.dumps(anon.sweep(safe, "", sch), indent=2, ensure_ascii=False), encoding="utf-8")
+
+    # Leak check on the written files.
+    print("Checking the output for leftovers...")
     leaks = 0
-    originals = sorted((o for o in anon.replaced if len(o) >= 5), key=len, reverse=True)
+    originals = sorted((o for o in anon.replaced if 5 <= len(o) < 400), key=len, reverse=True)
     for f in sorted(out.glob("*.json")):
+        if f.name == "manifest.json":
+            continue
         txt = f.read_text(encoding="utf-8")
         for o in originals:
-            if o in txt and len(o) < 400:
+            if o in txt:
                 leaks += 1
                 print(f"  LEFTOVER in {f.name}: {o[:60]!r}")
                 break
+        words = anon.leftovers(txt)
+        if words:
+            leaks += 1
+            print(f"  WORDS STILL PRESENT in {f.name}: {', '.join(words[:8])}")
         for e in EMAIL_RE.findall(txt):
             if not e.lower().endswith(".example"):
                 leaks += 1
                 print(f"  REAL-LOOKING EMAIL in {f.name}: {e}")
+                break
+        for u in URL_RE.findall(txt):
+            host = (urllib.parse.urlsplit(u.replace("\\", "")).hostname or "").lower()
+            if host in anon.orig_hosts:
+                leaks += 1
+                print(f"  REAL HOST in {f.name}: {host}")
                 break
 
     (out / "manifest.json").write_text(json.dumps({
