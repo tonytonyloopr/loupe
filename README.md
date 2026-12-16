@@ -57,8 +57,11 @@ src/
 `tools/eloqua_sampler.py` samples everything Loupe needs in one run and saves **anonymized** copies of the responses, so the UI can be built against real structures without sharing real data:
 
 - **Application API 2.0:** every asset, folder tree, related record, user, visitor, contact, account and contact activity.
-- **Bulk API 2.0:** every definition, plus details, logs and data of the last few finished syncs.
-- **Bulk export data:** contacts, accounts, custom objects, events, campaign responses and every activity type. Eloqua's 2.0 APIs have no reporting endpoints (reports live in Insight), so these exports are what Loupe's reporting is built from.
+- **Bulk API 2.0:** every definition and item, the data already on existing export definitions, and the details, logs, data and rejects of the last few finished syncs.
+- **Reporting API (OData):** every subject area in Oracle's reference (ActivityDetails, AccountActivity, CampaignAnalysis, CampaignExternalActivity, FormSubmission, LandingPageAnalysis, OpportunityAnalysis), each entity with a single record and its related collections.
+- **Bulk export data (optional):** contacts, accounts, custom objects, events, campaign responses and every activity type.
+
+The endpoint list follows Oracle's [REST endpoint reference](https://docs.oracle.com/en/cloud/saas/marketing/eloqua-rest-api/rest-endpoints.html); 1.0 endpoints are not used. Endpoints your account cannot use (403) or your instance does not have (404) are recorded in `manifest.json` and skipped.
 
 ```bash
 pip install faker            # optional, nicer fake values

@@ -5,7 +5,10 @@ Eloqua 2.0 response sampler for Loupe.
 Samples everything Loupe needs from Eloqua 2.0 in one run:
   - Application API 2.0: every asset, folder tree, related record, user,
     visitor, contact, account and contact activity (GET)
-  - Bulk API 2.0: every definition, past syncs with their data and logs (GET)
+  - Bulk API 2.0: every definition and item, the data already on existing
+    export definitions, past syncs with their data, logs and rejects (GET)
+  - Reporting API (OData, the Insight data warehouse): every subject area
+    and entity, with single records and related collections (GET)
   - Bulk export data: contacts, accounts, custom objects, events, campaign
     responses and every activity type (the raw material for reporting).
     Eloqua only returns export rows after an export definition is created
@@ -14,8 +17,8 @@ Samples everything Loupe needs from Eloqua 2.0 in one run:
     read; their data also expires within an hour. Eloqua keeps a line for
     each sync in its sync history, which the API cannot delete. The script
     asks before doing this; --exports or --no-exports answers in advance.
-Eloqua's 2.0 APIs have no reporting endpoints (reports live in Insight), so
-reporting is built from the Bulk activity and campaign response exports.
+The endpoint list follows Oracle's REST endpoint reference (all 2.0 and
+Reporting GET paths); 1.0 endpoints are not used.
 
 Every response is anonymized IN MEMORY and only the anonymized copies are
 written to disk. The real responses are never saved.
@@ -60,7 +63,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 try:
@@ -137,6 +140,21 @@ LISTS: list[tuple[str, str, str | None]] = [
     ("bulkActivityExports", f"{BULK}/activities/exports", None),
     ("bulkCampaignResponseExports", f"{BULK}/campaignResponses/exports", None),
     ("bulkContactImports", f"{BULK}/contacts/imports", None),
+    ("bulkCampaignFields", f"{BULK}/campaigns/fields", None),
+    ("bulkContactScoringModels", f"{BULK}/contacts/scoring/models", None),
+    ("bulkContactSyncActions", f"{BULK}/contacts/syncActions", None),
+    ("bulkAccountSyncActions", f"{BULK}/accounts/syncActions", None),
+    ("bulkSyncActions", f"{BULK}/syncActions", None),
+    ("bulkAccountImports", f"{BULK}/accounts/imports", None),
+    ("bulkActivityImports", f"{BULK}/activities/imports", None),
+    ("bulkCampaignResponseImports", f"{BULK}/campaignResponses/imports", None),
+    ("bulkEmailAddressImports", f"{BULK}/emailAddresses/imports", None),
+    ("bulkOpportunityImports", f"{BULK}/opportunities/imports", None),
+    ("bulkOpportunityContactImports", f"{BULK}/opportunities/contacts/imports", None),
+    ("bulkPhoneNumberImports", f"{BULK}/phoneNumbers/imports", None),
+    ("bulkImportPriorities", f"{BULK}/imports/priorities", None),
+    ("bulkExportsData", f"{BULK}/exports/data", None),
+    ("bulkImportsData", f"{BULK}/imports/data", None),
 ]
 
 # Single calls that need no id
@@ -176,6 +194,14 @@ CHILDREN: list[tuple[str, str, str]] = [
     ("securityGroupUsers", "securityGroups", f"{REST}/system/security/group/{{id}}/users"),
     ("bulkCustomObjectFields", "bulkCustomObjects", f"{BULK}/customObjects/{{id}}/fields"),
     ("bulkEventFields", "bulkEvents", f"{BULK}/events/{{id}}/fields"),
+    ("bulkCustomObjectExports", "bulkCustomObjects", f"{BULK}/customObjects/{{id}}/exports"),
+    ("bulkCustomObjectImports", "bulkCustomObjects", f"{BULK}/customObjects/{{id}}/imports"),
+    ("bulkCustomObjectSyncActions", "bulkCustomObjects", f"{BULK}/customObjects/{{id}}/syncActions"),
+    ("bulkEventExports", "bulkEvents", f"{BULK}/events/{{id}}/exports"),
+    ("bulkEventImports", "bulkEvents", f"{BULK}/events/{{id}}/imports"),
+    ("signatureRuleMappings", "signatureRules", f"{REST}/assets/email/signature/rule/{{id}}/mappings"),
+    ("formData", "forms", f"{REST}/data/form/{{id}}/formData"),
+    ("formSpamData", "forms", f"{REST}/data/form/{{id}}/formSpamData"),
 ]
 
 # Contact activity types for /data/activities/contact/{id}/{type}
@@ -188,8 +214,69 @@ ACTIVITY_TYPES = ["emailSend", "emailOpen", "emailClickThrough", "emailClickthro
 # Endpoints whose strings are schema, not data: their names/labels are kept.
 SCHEMA_ENDPOINTS = {"campaignFields", "visitorFields", "countries", "bulkContactFields",
                     "bulkAccountFields", "bulkActivityFields", "bulkCampaignResponseFields",
-                    "bulkCustomObjectFields", "bulkEventFields", "bulkOpportunityFields",
+                    "bulkCustomObjectFields", "bulkEventFields", "bulkOpportunityFields", "bulkCampaignFields",
                     "externalAssetTypes"}
+
+# Reporting API (OData). Every subject area and entity collection from Oracle's reference.
+# Single records ({key}) and related collections are sampled from the first row's key.
+REPORTING: dict[str, list[str]] = {
+    "ActivityDetails": ["Campaign", "CampaignResponse", "Contact", "ContactIntegrationFields", "Device",
+                        "EloquaLinkedAccount", "EmailAsset", "EmailAutoClick", "EmailAutoOpen", "EmailBounceback",
+                        "EmailClickthrough", "EmailGroup", "EmailGroupSubscriptionStatus", "EmailOpen", "EmailSend",
+                        "EmailUnsubscribe", "FormSubmission", "LandingPageVisit", "Referrer", "Segment",
+                        "SpamUnsubscribesByEmail", "User"],
+    "AccountActivity": ["Account", "AccountEngagement"],
+    "CampaignAnalysis": ["Calendar", "Campaign", "EmailActivities", "EmailAsset", "ExternalActivityTotals",
+                         "FormActivities", "LandingPageActivities", "LandingPageAsset", "LeadActivities",
+                         "MarketingActivities", "Segment", "User", "WebActivities"],
+    "CampaignExternalActivity": ["ExternalActivities", "ExternalActivityAttributes"],
+    "FormSubmission": ["Calendar", "Campaign", "EmailAsset", "FormAsset", "FormSubmissionActivities",
+                       "LandingPageAsset", "User", "WebPage"],
+    "LandingPageAnalysis": ["Calendar", "LandingPageActivity", "LandingPageAsset"],
+    "OpportunityAnalysis": ["Account", "AccountCampaignScore", "AccountEngagement", "Contact", "Opportunity",
+                            "OpportunityRevenue"],
+}
+# Entities with no single-record path in the reference.
+REPORTING_NO_KEY = {"EmailGroupSubscriptionStatus", "Calendar", "ExternalActivityTotals", "LeadActivities",
+                    "LandingPageActivity", "OpportunityRevenue"}
+REPORTING_NO_KEY_IN = {("LandingPageAnalysis", "LandingPageAsset")}
+# Related collections: (subject, entity) -> navigation names
+REPORTING_NAV: dict[tuple[str, str], list[str]] = {
+    ("CampaignAnalysis", "Campaign"): ["EmailActivities", "FormActivities", "LandingPageActivities",
+                                       "LeadActivities", "WebActivities"],
+    ("CampaignAnalysis", "EmailAsset"): ["EmailActivities"],
+    ("CampaignAnalysis", "LandingPageAsset"): ["LandingPageActivities"],
+    ("CampaignAnalysis", "Segment"): ["EmailActivities", "FormActivities"],
+    ("CampaignAnalysis", "User"): ["Campaigns", "EmailAssets", "Segments"],
+    ("FormSubmission", "Campaign"): ["FormSubmissionActivities"],
+    ("FormSubmission", "EmailAsset"): ["FormSubmissionActivities"],
+    ("FormSubmission", "LandingPageAsset"): ["FormSubmissionActivities"],
+    ("FormSubmission", "WebPage"): ["FormSubmissionActivities"],
+    ("FormSubmission", "User"): ["Campaigns", "EmailAssets"],
+    ("OpportunityAnalysis", "Contact"): ["Opportunities"],
+    ("OpportunityAnalysis", "Opportunity"): ["OpportunityRevenues"],
+}
+
+
+def odata_key(row, entity: str) -> str | None:
+    """Best guess at an OData row's key: <entity>ID, then any *ID field, then the first number."""
+    if not isinstance(row, dict):
+        return None
+    want = entity.lower().rstrip("s")
+    ids = [k for k in row if re.search(r"(ID|Id)$", k) and isinstance(row[k], (int, str)) and row[k] not in ("", None)]
+    for k in ids:
+        if k.lower().startswith(want):
+            return str(row[k])
+    return str(row[ids[0]]) if ids else None
+
+
+def odata_rows(data) -> list:
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict) and isinstance(data.get("value"), list):
+        return data["value"]
+    return []
+
 
 # Bulk activity types, each exported on its own (Eloqua requires one type per activity export).
 BULK_ACTIVITY_TYPES = ["EmailSend", "EmailOpen", "EmailClickthrough", "Bounceback", "Subscribe",
@@ -230,6 +317,8 @@ PHONE_RE = re.compile(r"^\+?[\d\s().-]{7,}$")
 EPOCH_RE = re.compile(r"^\d{9,10}$")
 NUM_RE = re.compile(r"^-?\d+$")
 DATE_KEY_RE = re.compile(r"(At|Date|date|Time|time|On)$")
+# ISO dates and timestamps (Bulk and Reporting use these): shifted, format kept.
+ISO_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:([T ])(\d{2}):(\d{2})(?::(\d{2}))?)?(.*)")
 ID_KEY_RE = re.compile(r"(^id$|Id$|ID$|Ids$|Guid$|GUID$)")
 
 
@@ -530,6 +619,19 @@ class Anonymizer:
             return v
         if EPOCH_RE.match(v) and DATE_KEY_RE.search(key) and 9e8 < int(v) < 3e9:
             return self.epoch(v)
+        m = ISO_RE.fullmatch(v)
+        if m and re.fullmatch(r"(\.\d+)?(Z|[+-]\d{2}:?\d{2})?", m.group(8) or ""):
+            try:
+                y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                hh, mi, ss = int(m.group(5) or 0), int(m.group(6) or 0), int(m.group(7) or 0)
+                t = datetime(y, mo, d, hh, mi, ss) - timedelta(seconds=self.date_shift)
+            except ValueError:
+                t = None
+            if t:
+                if not m.group(4):
+                    return t.strftime("%Y-%m-%d") + (m.group(8) or "")
+                fmt = "%Y-%m-%d" + m.group(4) + ("%H:%M:%S" if m.group(7) else "%H:%M")
+                return t.strftime(fmt) + (m.group(8) or "")
         if ID_KEY_RE.search(key):
             return self.ident(v)
         if HTML_RE.search(v):
@@ -796,7 +898,9 @@ def main() -> None:
                     for kk, t in (kept[k].items() if isinstance(kept[k], dict) else [("", kept[k])]):
                         anon._keep(kk)
                         anon._keep(str(t))
-        entry = {"name": name, "path": re.sub(r"/\d+(?=/|$)", "/{id}", path), "params": params or {},
+        safe_path = re.sub(r"=(%27|').*?(%27|')\)", "='{value}')", re.sub(r"/\d+(?=/|$)", "/{id}", path))
+        safe_path = re.sub(r"^OData/(\w+)/\{id\}", r"OData/\1/1", safe_path)
+        entry = {"name": name, "path": safe_path, "params": params or {},
                  "status": status, "ok": status in (200, 201)}
         if status in (200, 201) and data is not None:
             sch = schema or name in SCHEMA_ENDPOINTS or name.replace("Item", "") in SCHEMA_ENDPOINTS
@@ -829,6 +933,14 @@ def main() -> None:
     for name, lpath, ipath in LISTS:
         take(name, lpath, lp if lpath.startswith(REST) else {"limit": a.count})
         fid = first_id(raw.get(name))
+        if not ipath and lpath.startswith(BULK):
+            items = (raw.get(name) or {}).get("items") if isinstance(raw.get(name), dict) else None
+            uri = items[0].get("uri") if items and isinstance(items[0], dict) else None
+            if isinstance(uri, str) and uri.startswith("/"):
+                take(f"{name}Item", f"{BULK}{uri}")
+                if name.endswith("Exports"):   # data already on an existing export definition (GET only)
+                    take(f"{name}ItemData", f"{BULK}{uri}/data", {"limit": a.rows})
+            continue
         if not (ipath and fid):
             continue
         if name not in VARIANTS:
@@ -855,6 +967,8 @@ def main() -> None:
     print("\nFolder trees")
     for prefix, base in FOLDER_BASES:
         cp = {"count": a.count, "depth": "complete"}
+        take(f"{prefix}FolderRoot", f"{REST}/assets/{base}/folder/root", {"depth": "complete"})
+        take(f"{prefix}FolderRootFolders", f"{REST}/assets/{base}/folder/root/folders", cp)
         take(f"{prefix}FolderRootContents", f"{REST}/assets/{base}/folder/root/contents", cp)
         got = None
         for fid in pool(f"{REST}/assets/{base}/folders")[: a.tries]:
@@ -863,6 +977,7 @@ def main() -> None:
                 break
         if got:
             take(f"{prefix}FolderContents", f"{REST}/assets/{base}/folder/{got[1]}/contents", cp, got=got[0])
+            take(f"{prefix}FolderSubfolders", f"{REST}/assets/{base}/folder/{got[1]}/folders", cp)
 
     print("\nChild records (trying up to --tries parents until one has records)")
     for name, parent, path in CHILDREN:
@@ -877,6 +992,16 @@ def main() -> None:
             if got[0][0] == 200 and has_rows(got[0][1]):
                 break
         take(name, path.replace("{id}", got[1]), params, got=got[0])
+        if name == "dedupeHandlerSets" and has_rows(got[0][1]):
+            take(f"{name}Item", path.replace("{id}", got[1]).replace("/handlerSets", f"/handlerSet/{first_id(got[0][1])}"),
+                 {"depth": "complete"})
+        if name == "formData" and has_rows(got[0][1]):
+            job = first_id(got[0][1])
+            take("formDataItem", path.replace("{id}", got[1]) + f"/{job}")
+            row = (got[0][1].get("elements") or [{}])[0] if isinstance(got[0][1], dict) else {}
+            for k, sub in (("batchId", "batch/formData"), ("batchCorrelationId", "batchCorrelation/formData")):
+                if isinstance(row, dict) and row.get(k):
+                    take(f"formData_{k}", f"{REST}/data/form/{got[1]}/{sub}/{row[k]}")
         if name in ("customObjectRecords", "eventRegistrants") and has_rows(got[0][1]):
             rid = first_id(got[0][1])
             item = path.replace("{id}", got[1]).replace("/instances", f"/instance/{rid}")
@@ -904,6 +1029,62 @@ def main() -> None:
     acc_id = acc.get("accountId") if isinstance(acc, dict) else None
     if acc_id not in (None, "", "0"):
         take("accountItem", f"{REST}/data/account/{acc_id}", {"depth": "complete"})
+        take("accountMembership", f"{REST}/data/account/{acc_id}/membership")
+
+    # Ids only reachable from other responses: email deployments and external activities.
+    def find_key(pattern: str) -> str | None:
+        rx = re.compile(pattern, re.I)
+        def walk(o):
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    if rx.search(k) and isinstance(v, (str, int)) and str(v) not in ("", "0"):
+                        return str(v)
+                    r = walk(v)
+                    if r:
+                        return r
+            elif isinstance(o, list):
+                for x in o:
+                    r = walk(x)
+                    if r:
+                        return r
+            return None
+        for d in raw.values():
+            r = walk(d)
+            if r:
+                return r
+        return None
+    dep = find_key(r"deploymentId$")
+    if dep:
+        take("emailDeployment", f"{REST}/assets/email/deployment/{dep}", {"depth": "complete"})
+    else:
+        print("  skip  emailDeployment               (no deployment id seen in other responses)")
+    ext = find_key(r"^externalActivityId$")
+    if ext:
+        take("externalActivity", f"{REST}/data/activity/{ext}")
+
+    # ---- Reporting API (OData, GET only) --------------------------------
+    print("\nReporting API (OData)")
+    rp = {"$top": a.count}
+    for subject, entities in REPORTING.items():
+        base = f"OData/{subject}/1"
+        for ent in entities:
+            st, data = take(f"rep_{subject}_{ent}", f"{base}/{ent}", rp)
+            rows = odata_rows(data) if st == 200 else []
+            if not rows or ent in REPORTING_NO_KEY or (subject, ent) in REPORTING_NO_KEY_IN:
+                continue
+            key = odata_key(rows[0], ent)
+            if not key:
+                continue
+            take(f"rep_{subject}_{ent}Item", f"{base}/{ent}/{key}")
+            for nav in REPORTING_NAV.get((subject, ent), []):
+                take(f"rep_{subject}_{ent}_{nav}", f"{base}/{ent}/{key}/{nav}", rp)
+            if (subject, ent) == ("AccountActivity", "Account") and isinstance(rows[0], dict):
+                for fn, field in (("AccountIDByAccountName", "accountName"), ("AccountIDByCompanyName", "companyName")):
+                    v = next((rows[0][k] for k in rows[0] if k.lower() == field.lower() and rows[0][k]), None)
+                    if v:
+                        arg = "AccountName" if fn.endswith("AccountName") else "CompanyName"
+                        q = urllib.parse.quote(str(v).replace("'", "''"))
+                        take(f"rep_AccountActivity_{fn}", f"{base}/Account/{fn}({arg}='{q}')")
 
     # ---- Bulk: past syncs (GET only) ------------------------------------
     print("\nPast Bulk syncs (details, logs, data)")
@@ -914,6 +1095,7 @@ def main() -> None:
         take(f"pastSync{n}", f"{BULK}/syncs/{sid}")
         take(f"pastSync{n}Logs", f"{BULK}/syncs/{sid}/logs")
         take(f"pastSync{n}Data", f"{BULK}/syncs/{sid}/data", {"limit": a.rows})
+        take(f"pastSync{n}Rejects", f"{BULK}/syncs/{sid}/rejects", {"limit": a.rows})
     if not done:
         print("  skip  no finished syncs on the instance")
 
