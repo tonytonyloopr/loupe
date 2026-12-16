@@ -109,6 +109,6 @@
 	@media (hover: hover) and (pointer: fine) { .crumb:not(.last):hover { background: rgba(0, 0, 0, 0.05); color: var(--text); } }
 	.sep { color: var(--faint); display: grid; }
 	.q { flex: 1 1 0; min-width: 0; text-align: right; font: 11px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; }
-	.calls { flex: 0 0 auto; }
+	.calls { flex: 0 0 auto; margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
 	@media (max-width: 960px) { .who, .q { display: none; } }
 </style>

@@ -1,5 +1,7 @@
 # Loupe
 
+> **Loupe is a working codename.** The final product name is still to be decided.
+
 A local, Finder-style browser for Oracle Eloqua. Type your company, username and password, then click through your instance column by column: endpoints, folders, records, details. Everything shows as lists and tables, and anything you see can be downloaded as CSV or JSON.
 
 No scripts, no JSON, no squinting.
