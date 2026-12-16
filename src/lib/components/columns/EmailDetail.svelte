@@ -24,7 +24,16 @@
 	}
 	$effect(() => { depth; untrack(load); });
 
-	const html = $derived(((data?.htmlContent as Row | undefined)?.html as string | undefined) ?? ((data?.htmlContent as Row | undefined)?.htmlBody as string | undefined) ?? '');
+	// Raw emails carry one `html` string. Responsive (design editor) emails come in parts.
+	const html = $derived.by(() => {
+		const h = data?.htmlContent as Row | undefined;
+		if (!h) return '';
+		if (typeof h.html === 'string') return h.html;
+		if (typeof h.htmlBody !== 'string') return '';
+		const meta = Array.isArray(h.metaTags) ? (h.metaTags as string[]).join('') : '';
+		return `${h.docType ?? '<!doctype html>'}<html><head>${meta}${h.cssHeader ?? ''}</head><body>${h.htmlBody}</body></html>`;
+	});
+	const kind = $derived(String((data?.htmlContent as Row | undefined)?.type ?? '').replace('HtmlContent', ''));
 	const copyId = async () => { await navigator.clipboard.writeText(id); toast('Copied', `Email ID ${id} is on your clipboard.`); };
 </script>
 
@@ -36,7 +45,7 @@
 	<div class="scroll" bind:this={box} style:opacity={loading ? 0.5 : 1}>
 		<div class="dhead" data-anim>
 			<div class="big"><Icon name="mail" size={22} /></div>
-			<div><h4>{data.name}</h4><p>{data.subject ?? 'No subject at this depth'}</p></div>
+			<div><h4>{data.name}</h4><p>{data.subject ?? 'No subject at this depth'}{kind ? ` · ${kind}` : ''}</p></div>
 		</div>
 		<div class="tabs">
 			<div class="opt">View
@@ -57,7 +66,7 @@
 					<div class="note" data-anim>The HTML only comes back at <b>depth=complete</b>. Switch depth to see the preview.</div>
 				{/if}
 			{:else if view === 'Details'}
-				<Fields data={data} skip={['name', 'htmlContent']} />
+				<Fields data={data} skip={['name', 'htmlContent', 'layout', 'style', 'plainText']} />
 			{:else}
 				<pre class="codebox">{JSON.stringify(data, null, 2)}</pre>
 			{/if}

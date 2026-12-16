@@ -1,9 +1,22 @@
 // Every endpoint Loupe knows about, as data. The UI is generated from this.
 // Paths are relative to the pod's API root ("https://secure.pXX.eloqua.com/API/").
-// NOTE: paths marked `verify: true` come from documentation memory and still need a check against a live instance.
+// Loupe uses Application API 2.0 and Bulk API 2.0 only. Every path below was
+// confirmed against a live instance with tools/eloqua_sampler.py (2026-12-16).
 
-export type Flow = 'emails' | 'contacts' | 'assets' | 'info';
+export type Flow = 'assets' | 'folders' | 'contact' | 'single' | 'info';
 export type CatId = 'app' | 'bulk' | 'rep';
+/** REST lists: { elements, page, pageSize, total }. Bulk lists: { items, offset, limit, totalResults, hasMore }. */
+export type Envelope = 'rest' | 'bulk';
+
+/** A list that hangs off one item, e.g. a form's submissions. Paths use {id} for the parent id. */
+export interface Child {
+	label: string;
+	icon: string;
+	list: string;
+	/** Item path with {pid} (parent id) and {id}; omit when rows have no detail call. */
+	item?: string;
+	envelope?: Envelope;
+}
 
 export interface Endpoint {
 	id: string;
@@ -15,12 +28,18 @@ export interface Endpoint {
 	milestone: 'M1' | 'M2' | 'M3' | 'M4' | 'M5';
 	/** List path, e.g. "REST/2.0/assets/emails" */
 	list?: string;
-	/** Item path with {id}, e.g. "REST/2.0/assets/email/{id}" */
+	/** Item path with {id}, e.g. "REST/2.0/assets/email/{id}". Without it, a row opens its own data. */
 	item?: string;
-	/** Fields the API's `search` parameter supports (others need Bulk). */
-	searchHint?: string;
-	verify?: boolean;
-	/** What the info column says this endpoint will show. */
+	envelope?: Envelope;
+	/** The API's `search` parameter works here (name, wildcards with *). Otherwise Loupe filters the loaded page. */
+	search?: boolean;
+	/** orderBy sent with list calls. Only for endpoints that accept it. */
+	order?: string;
+	/** Folder flow: the folder base, e.g. "email" -> REST/2.0/assets/email/folder/... */
+	folders?: string;
+	/** Related lists shown on an item. */
+	children?: Child[];
+	/** What the info column says this endpoint shows. */
 	view: string;
 	method?: 'GET' | 'POST';
 	path?: string;
@@ -29,57 +48,104 @@ export interface Endpoint {
 export interface Category { id: CatId; name: string; badge: string; color: string }
 
 export const CATEGORIES: Category[] = [
-	{ id: 'app', name: 'Application API', badge: 'REST', color: '#0a84ff' },
+	{ id: 'app', name: 'Application API', badge: 'REST 2.0', color: '#0a84ff' },
 	{ id: 'bulk', name: 'Bulk API', badge: 'BULK 2.0', color: '#af52de' },
 	{ id: 'rep', name: 'Reporting', badge: 'LOCAL', color: '#ff9500' }
 ];
 
+const R = 'REST/2.0';
+const B = 'Bulk/2.0';
+
 const asset = (id: string, name: string, icon: string, plural: string, single: string, view: string, extra: Partial<Endpoint> = {}): Endpoint => ({
 	id, name, icon, cat: 'app', group: 'Assets', flow: 'assets', milestone: 'M1',
-	list: `REST/2.0/assets/${plural}`, item: `REST/2.0/assets/${single}/{id}`, view,
-	searchHint: 'name (wildcards with *)', ...extra
+	list: `${R}/assets/${plural}`, item: `${R}/assets/${single}/{id}`, view, search: true, order: 'updatedAt DESC', ...extra
+});
+const folders = (id: string, name: string, base: string, view: string): Endpoint => ({
+	id, name, icon: 'folder', cat: 'app', group: 'Folders', flow: 'folders', milestone: 'M1',
+	folders: base, list: `${R}/assets/${base}/folder/root/contents`, view
+});
+const bulk = (id: string, name: string, icon: string, group: string, list: string, view: string, extra: Partial<Endpoint> = {}): Endpoint => ({
+	id, name, icon, cat: 'bulk', group, flow: 'assets', milestone: 'M1', envelope: 'bulk', list: `${B}/${list}`, view, ...extra
 });
 
 export const ENDPOINTS: Endpoint[] = [
 	// ---- Application API: assets
-	{ ...asset('emails', 'Emails', 'mail', 'emails', 'email', 'Folders, then emails, then a live sandboxed HTML preview with details.'), flow: 'emails', verify: true },
-	asset('landingPages', 'Landing Pages', 'page', 'landingPages', 'landingPage', 'List, then page details and HTML.'),
-	asset('forms', 'Forms', 'form', 'forms', 'form', 'Form, then its fields and processing steps.'),
-	asset('campaigns', 'Campaigns', 'flag', 'campaigns', 'campaign', 'Campaign, then status, dates and canvas elements.'),
-	asset('programs', 'Programs', 'program', 'programs', 'program', 'Program, then its steps.', { verify: true }),
-	asset('segments', 'Segments', 'pie', 'contact/segments', 'contact/segment', 'Segment, then its filter elements and size.'),
-	asset('lists', 'Shared Lists', 'list', 'contact/lists', 'contact/list', 'Shared list details.', { verify: true }),
-	asset('filters', 'Shared Filters', 'filter', 'contact/filters', 'contact/filter', 'Shared filter criteria.', { verify: true }),
-	asset('customObjects', 'Custom Objects', 'cube', 'customObjects', 'customObject', 'Custom object, then its fields.'),
-	asset('images', 'Images', 'image', 'images', 'image', 'Image details with a thumbnail.'),
-	asset('files', 'Files', 'file', 'importedFiles', 'importedFile', 'File details and link.'),
-	asset('dynamicContents', 'Dynamic Content', 'spark', 'dynamicContents', 'dynamicContent', 'Rules and default content.'),
-	asset('optionLists', 'Picklists', 'menu', 'optionLists', 'optionList', 'Picklist options as a table.'),
+	{ ...asset('emails', 'Emails', 'mail', 'emails', 'email', 'Folders and emails like Finder, then a live sandboxed preview with details.'), flow: 'folders', folders: 'email' },
+	asset('landingPages', 'Landing Pages', 'page', 'landingPages', 'landingPage', 'Pages, then details, links and HTML.'),
+	asset('forms', 'Forms', 'form', 'forms', 'form', 'Form, then its fields, processing steps and submissions.', {
+		children: [{ label: 'Submissions', icon: 'inbox', list: `${R}/data/form/{id}` }]
+	}),
+	asset('campaigns', 'Campaigns', 'flag', 'campaigns', 'campaign', 'Campaign, then its settings and canvas steps.'),
+	asset('programs', 'Programs', 'program', 'programs', 'program', 'Program, then its canvas steps.'),
+	asset('segments', 'Segments', 'pie', 'contact/segments', 'contact/segment', 'Segment, then the lists and filters inside it with counts.'),
+	asset('customObjects', 'Custom Objects', 'cube', 'customObjects', 'customObject', 'Custom object, then its fields and records.', {
+		children: [{ label: 'Records', icon: 'table', list: `${R}/data/customObject/{id}/instances`, item: `${R}/data/customObject/{pid}/instance/{id}` }]
+	}),
+	asset('events', 'Events', 'calendar', 'eventRegistrations', 'eventRegistration', 'Event, then sessions, fields and registrants.', {
+		children: [{ label: 'Registrants', icon: 'user', list: `${R}/data/eventRegistration/{id}/instances`, item: `${R}/data/eventRegistration/{pid}/instance/{id}` }]
+	}),
+	asset('accountGroups', 'Account Groups', 'building', 'account/groups', 'account/group', 'Account groups with their size.'),
+	asset('signatureRules', 'Signature Rules', 'pen', 'email/signature/rules', 'email/signature/rule', 'Sender personalization rules.'),
+	asset('externalAssetTypes', 'External Asset Types', 'plug', 'external/types', 'external/type', 'External asset types and their activity types.', { search: false, order: undefined }),
+	asset('externalAssets', 'External Assets', 'plug', 'externals', 'external', 'External assets.'),
+	asset('lookupTables', 'Lookup Tables', 'table', 'lookupTables', 'lookupTable', 'Lookup tables, then their entries.', {
+		children: [{ label: 'Entries', icon: 'list', list: `${R}/assets/lookupTable/{id}/lookupTableEntries` }]
+	}),
+	asset('dedupeRules', 'Dedupe Rules', 'merge', 'dedupeRules', 'dedupeRule', 'Dedupe rules, then their handler sets.', {
+		children: [{ label: 'Handler sets', icon: 'list', list: `${R}/assets/dedupeRule/{id}/handlerSets` }]
+	}),
+	asset('sms', 'SMS', 'chat', 'sms', 'sms', 'SMS messages.'),
+
+	// ---- Application API: folders (each opens the folder tree at its root)
+	folders('fForms', 'Form Folders', 'form', 'Folders and forms like Finder.'),
+	folders('fCampaigns', 'Campaign Folders', 'campaign', 'Folders and campaigns like Finder.'),
+	folders('fSegments', 'Segment Folders', 'contact/segment', 'Folders and segments like Finder.'),
+	folders('fLists', 'Shared List Folders', 'contact/list', 'Folders and shared lists like Finder.'),
+	folders('fFilters', 'Shared Filter Folders', 'contact/filter', 'Folders and shared filters like Finder.'),
+	folders('fImages', 'Image Folders', 'image', 'Folders and images like Finder.'),
+	folders('fLinks', 'Hyperlink Folders', 'hyperlink', 'Folders and tracked links like Finder.'),
 
 	// ---- Application API: data
-	{ id: 'contacts', name: 'Contacts', icon: 'user', cat: 'app', group: 'Data', flow: 'contacts', milestone: 'M1',
-		list: 'REST/1.0/data/contacts', item: 'REST/1.0/data/contact/{id}',
-		searchHint: 'name or email, wildcards with *', view: 'Table with depth, page size, sort and search, then a contact profile.' },
-	{ id: 'accounts', name: 'Accounts', icon: 'building', cat: 'app', group: 'Data', flow: 'assets', milestone: 'M1',
-		list: 'REST/1.0/data/accounts', item: 'REST/1.0/data/account/{id}', searchHint: 'name', view: 'Accounts, then account fields.' },
-	{ id: 'contactFields', name: 'Contact Fields', icon: 'table', cat: 'app', group: 'Data', flow: 'assets', milestone: 'M1',
-		list: 'REST/1.0/assets/contact/fields', item: 'REST/1.0/assets/contact/field/{id}', view: 'Every contact field with its data type.', verify: true },
+	{ id: 'contact', name: 'Contact', icon: 'user', cat: 'app', group: 'Data', flow: 'contact', milestone: 'M1',
+		item: `${R}/data/contact/{id}`, view: 'Open a contact by ID: profile, every field with its name, list membership and recent activity. Browsing all contacts comes with Bulk exports.' },
+	{ id: 'visitors', name: 'Visitors', icon: 'eye', cat: 'app', group: 'Data', flow: 'assets', milestone: 'M1',
+		list: `${R}/data/visitors`, view: 'Website visitors with pages, visits and location from IP.' },
+
+	// ---- Application API: fields and reference data
+	{ id: 'campaignFields', name: 'Campaign Fields', icon: 'table', cat: 'app', group: 'Fields', flow: 'assets', milestone: 'M1',
+		list: `${R}/assets/campaign/fields`, item: `${R}/assets/campaign/field/{id}`, view: 'Every campaign field with its type.' },
+	{ id: 'visitorFields', name: 'Visitor Fields', icon: 'table', cat: 'app', group: 'Fields', flow: 'assets', milestone: 'M1',
+		list: `${R}/assets/visitor/fields`, view: 'Visitor profile fields.' },
+	{ id: 'countries', name: 'Countries', icon: 'globe', cat: 'app', group: 'Fields', flow: 'assets', milestone: 'M1',
+		list: `${R}/system/countries`, view: 'Country names and codes Eloqua uses.' },
 
 	// ---- Application API: system
 	{ id: 'users', name: 'Users', icon: 'shield', cat: 'app', group: 'System', flow: 'assets', milestone: 'M1',
-		list: 'REST/2.0/system/users', item: 'REST/2.0/system/user/{id}', view: 'Users, then their details.', verify: true },
+		list: `${R}/system/users`, item: `${R}/system/user/{id}`, search: true, view: 'Users, then their details, security groups and permissions.' },
+	{ id: 'me', name: 'Current User', icon: 'user', cat: 'app', group: 'System', flow: 'single', milestone: 'M1',
+		path: `${R}/system/user/current`, view: 'You: details, security groups and permissions.' },
+	{ id: 'securityGroups', name: 'Security Groups', icon: 'lock', cat: 'app', group: 'System', flow: 'assets', milestone: 'M1',
+		list: `${R}/system/security/groups`, item: `${R}/system/security/group/{id}`, view: 'Security groups, then their members.',
+		children: [{ label: 'Members', icon: 'user', list: `${R}/system/security/group/{id}/users` }] },
 
-	// ---- Bulk API (Milestone 2/3)
-	{ id: 'bContacts', name: 'Contact Export', icon: 'download', cat: 'bulk', group: 'Exports', flow: 'info', milestone: 'M2',
-		method: 'POST', path: 'Bulk/2.0/contacts/exports', view: 'Pick fields and a filter, run the sync, browse and download the rows.' },
-	{ id: 'bActivities', name: 'Activity Export', icon: 'pulse', cat: 'bulk', group: 'Exports', flow: 'info', milestone: 'M2',
-		method: 'POST', path: 'Bulk/2.0/activities/exports', view: 'One activity type per export, filtered on a date window. Job tracker, then a table.' },
-	{ id: 'bAccounts', name: 'Account Export', icon: 'building', cat: 'bulk', group: 'Exports', flow: 'info', milestone: 'M2',
-		method: 'POST', path: 'Bulk/2.0/accounts/exports', view: 'Account fields export.' },
-	{ id: 'bCustomObjects', name: 'Custom Object Data', icon: 'cube', cat: 'bulk', group: 'Exports', flow: 'info', milestone: 'M2',
-		method: 'POST', path: 'Bulk/2.0/customObjects/{id}/exports', view: 'Custom object records export.' },
-	{ id: 'bSyncs', name: 'Syncs', icon: 'sync', cat: 'bulk', group: 'Jobs', flow: 'info', milestone: 'M2',
-		method: 'GET', path: 'Bulk/2.0/syncs', view: 'Recent sync jobs with status and logs.' },
+	// ---- Bulk API: definitions you can browse today
+	bulk('bContactFields', 'Contact Fields', 'table', 'Fields', 'contacts/fields', 'Every contact field with its export statement.'),
+	bulk('bAccountFields', 'Account Fields', 'table', 'Fields', 'accounts/fields', 'Every account field with its export statement.'),
+	bulk('bActivityFields', 'Activity Fields', 'table', 'Fields', 'activities/fields', 'Activity fields and which activity types have them.'),
+	bulk('bCampaignResponseFields', 'Campaign Response Fields', 'table', 'Fields', 'campaignResponses/fields', 'Campaign response fields.'),
+	bulk('bLists', 'Shared Lists', 'list', 'Lists and filters', 'contacts/lists', 'Shared lists with their size and export statement.'),
+	bulk('bFilters', 'Shared Filters', 'filter', 'Lists and filters', 'contacts/filters', 'Shared filters with their size and export statement.'),
+	bulk('bSegments', 'Segments', 'pie', 'Lists and filters', 'contacts/segments', 'Segments with their size and export statement.'),
+	bulk('bEmailGroups', 'Email Groups', 'mail', 'Lists and filters', 'emailGroups', 'Email groups with their export statement.'),
+	bulk('bCustomObjects', 'Custom Objects', 'cube', 'Objects', 'customObjects', 'Custom objects, then their fields.', {
+		children: [{ label: 'Fields', icon: 'table', list: `${B}/customObjects/{id}/fields`, envelope: 'bulk' }]
+	}),
+	bulk('bEvents', 'Events', 'calendar', 'Objects', 'events', 'Events as Bulk sees them.'),
+	bulk('bExports', 'Exports', 'download', 'Jobs', 'exports', 'Export definitions with their fields.'),
+	bulk('bImports', 'Imports', 'upload', 'Jobs', 'imports', 'Import definitions with their fields and sync actions.'),
+	bulk('bSyncs', 'Syncs', 'sync', 'Jobs', 'syncs', 'Recent sync jobs with status and timing.'),
+	{ id: 'bExportBuilder', name: 'Export Builder', icon: 'download', cat: 'bulk', group: 'Jobs', flow: 'info', milestone: 'M2',
+		method: 'POST', path: `${B}/contacts/exports`, view: 'Pick fields and a filter, run the sync, then browse and download the rows. Also activities, accounts and custom objects.' },
 
 	// ---- Reporting (computed locally from Bulk exports)
 	{ id: 'rEmailPerf', name: 'Email Performance', icon: 'chart', cat: 'rep', group: 'Reports', flow: 'info', milestone: 'M4',
@@ -92,4 +158,59 @@ export const ENDPOINTS: Endpoint[] = [
 
 export const EP: Record<string, Endpoint> = Object.fromEntries(ENDPOINTS.map((e) => [e.id, e]));
 export const catOf = (e: Endpoint) => CATEGORIES.find((c) => c.id === e.cat)!;
-export const itemPath = (e: Endpoint, id: string | number) => e.item!.replace('{id}', String(id));
+export const itemPath = (e: { item?: string }, id: string | number) => e.item!.replace('{id}', String(id));
+
+/** Asset types found inside folders, mapped to the endpoint that can open them. */
+export const TYPE_TO_EP: Record<string, string> = {
+	Email: 'emails', Form: 'forms', Campaign: 'campaigns', Program: 'programs', ContactSegment: 'segments',
+	LandingPage: 'landingPages', CustomObject: 'customObjects', EventRegistration: 'events'
+};
+
+/** A list Loupe can page through: an endpoint, or a child list made concrete for one parent. */
+export interface Source {
+	id: string;
+	name: string;
+	icon: string;
+	list: string;
+	item?: string;
+	envelope: Envelope;
+	search: boolean;
+	order?: string;
+	children?: Child[];
+	/** Pass parent id for child item paths. */
+	pid?: string;
+}
+
+export const sourceOf = (e: Endpoint): Source => ({
+	id: e.id, name: e.name, icon: e.icon, list: e.list!, item: e.item, envelope: e.envelope ?? 'rest',
+	search: !!e.search, order: e.order, children: e.children
+});
+
+export const childSource = (parent: Source | Endpoint, c: Child, pid: string): Source => ({
+	id: `${parent.id}-${c.label.toLowerCase().replace(/\s+/g, '-')}`, name: c.label, icon: c.icon,
+	list: c.list.replace('{id}', pid), item: c.item?.replace('{pid}', pid), envelope: c.envelope ?? 'rest', search: false, pid
+});
+
+/** Bulk rows carry their id in the uri: "/contacts/lists/123" -> "123". */
+export const rowId = (x: Record<string, unknown>): string => {
+	if (x.id != null) return String(x.id);
+	if (typeof x.uri === 'string') return x.uri.split('/').filter(Boolean).pop() ?? '';
+	if (x.visitorId != null) return String(x.visitorId);
+	const u = x.user as Record<string, unknown> | undefined;
+	if (u?.id != null) return String(u.id);
+	return '';
+};
+
+/** Best title / subtitle for any row, whatever endpoint it came from. */
+export const rowTitle = (x: Record<string, unknown>): string => {
+	const u = x.user as Record<string, unknown> | undefined;
+	const t = x.name ?? x.countryName ?? x.V_Name ?? x.displayName ?? x.key;
+	if (t != null && t !== '') return String(t);
+	return u ? `User #${u.id}` : `#${rowId(x)}`;
+};
+export const rowSub = (x: Record<string, unknown>): string => {
+	const parts = [x.currentStatus, x.dataType, x.emailAddress, x.countryCode, x.status, x.acronym, x.V_CompanyNameFromIP1, x.subject]
+		.filter((v) => v != null && v !== '').map(String);
+	if (x.count != null && x.type !== 'Folder') parts.push(`${x.count} members`);
+	return parts.slice(0, 2).join(' · ');
+};

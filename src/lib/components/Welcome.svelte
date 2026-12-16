@@ -10,10 +10,10 @@
 
 	let root: HTMLElement;
 	const tips = [
-		{ id: 'emails', icon: 'mail', t: 'Emails', s: 'Folders, email, live preview' },
-		{ id: 'contacts', icon: 'user', t: 'Contacts', s: 'Table, search, CSV' },
-		{ id: 'campaigns', icon: 'flag', t: 'Campaigns', s: 'Every campaign and its details' },
-		{ id: 'forms', icon: 'form', t: 'Forms', s: 'Fields as a table' }
+		{ id: 'emails', icon: 'mail', t: 'Emails', s: 'Folders, then a live preview' },
+		{ id: 'campaigns', icon: 'canvas', t: 'Campaigns', s: 'The canvas, step by step' },
+		{ id: 'customObjects', icon: 'cube', t: 'Custom Objects', s: 'Fields, records, contacts' },
+		{ id: 'contact', icon: 'user', t: 'Contact', s: 'Profile, fields, activity' }
 	];
 	onMount(() => {
 		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;

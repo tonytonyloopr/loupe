@@ -39,3 +39,24 @@ export async function connect(body: { company: string; user: string; password: s
 export async function disconnect() {
 	await fetch('/api/session', { method: 'DELETE' });
 }
+
+/** One page of any list, whatever envelope the endpoint uses. */
+export interface Listing<T = Record<string, unknown>> { rows: T[]; total: number | null; more: boolean; raw: unknown }
+
+export async function listPage<T = Record<string, unknown>>(
+	src: { list: string; envelope: 'rest' | 'bulk'; order?: string; search?: boolean },
+	o: { page: number; size: number; search?: string; depth?: string }
+): Promise<Listing<T>> {
+	if (src.envelope === 'bulk') {
+		const b = await eq<{ items?: T[]; totalResults?: number; hasMore?: boolean }>(src.list, { limit: o.size, offset: (o.page - 1) * o.size });
+		return { rows: b.items ?? [], total: b.totalResults ?? null, more: !!b.hasMore, raw: b };
+	}
+	const r = await eq<{ elements?: T[]; total?: number } | T[]>(src.list, {
+		depth: o.depth ?? 'minimal', count: o.size, page: o.page, orderBy: src.order,
+		search: src.search && o.search ? `*${o.search}*` : undefined
+	});
+	if (Array.isArray(r)) return { rows: r, total: r.length, more: false, raw: r };
+	const rows = r.elements ?? [];
+	const total = r.total ?? null;
+	return { rows, total, more: total != null ? o.page * o.size < total : rows.length === o.size, raw: r };
+}

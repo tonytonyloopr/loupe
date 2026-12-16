@@ -10,14 +10,17 @@
 	<div class="info">
 		<div class="sect" style="margin-top:0">Endpoint</div>
 		<div class="pathline"><span class="method" class:post={method !== 'GET'}>{method}</span>/API/{path}</div>
-		{#if ep.item}<div class="pathline"><span class="method">GET</span>/API/{ep.item}</div>{/if}
+		{#if ep.item && ep.item !== path}<div class="pathline"><span class="method">GET</span>/API/{ep.item}</div>{/if}
+		{#if ep.folders}<div class="pathline"><span class="method">GET</span>/API/REST/2.0/assets/{ep.folders}/folder/&#123;id&#125;/contents</div>{/if}
+		{#each ep.children ?? [] as c (c.label)}<div class="pathline"><span class="method">GET</span>/API/{c.list}</div>{/each}
 		<div class="sect">What Loupe shows</div>
 		<div class="viewcard"><Icon name="eye" /><span>{ep.view}</span></div>
-		{#if ep.searchHint}<div class="sect">Search</div><div class="note">The API's search parameter covers {ep.searchHint}. Filtering on anything else needs a Bulk export.</div>{/if}
+		<div class="sect">Search</div>
+		<div class="note">{ep.search ? "Searches by name on Eloqua's side, with wildcards." : ep.flow === 'folders' ? 'Filters the open folder.' : 'Filters the loaded page. This endpoint has no server-side search.'}</div>
 		{#if ep.milestone !== 'M1'}
 			<div class="sect">Status</div>
 			<span class="msbadge"><Icon name="calendar" size={13} />Coming in {ep.milestone}</span>
 		{/if}
-		{#if ep.verify}<div class="sect">Note</div><div class="note">This path still needs checking against a live Eloqua instance.</div>{/if}
+
 	</div>
 </div>

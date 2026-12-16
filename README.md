@@ -26,9 +26,9 @@ node build
 
 - **SvelteKit 3 + Svelte 5**, GSAP for motion, no UI kit (the design system lives in `src/app.css`).
 - **Your credentials never reach the browser.** The connect form posts to the local SvelteKit server, which calls `login.eloqua.com/id` to find your pod and keeps the auth header in server memory only, mapped to an httpOnly cookie. Nothing is written to disk. Disconnecting (or 8 idle hours) forgets it.
-- **Every Eloqua call goes through `/api/eloqua/...`**, a proxy that only forwards `REST/x.y/...` and `Bulk/x.y/...` paths to your pod. This also avoids CORS. Milestone 1 is read-only (GET).
-- **Endpoints are data.** `src/lib/registry.ts` lists every endpoint with its list and item paths. Adding an asset type is one entry.
-- **Demo mode** (`src/lib/server/mock.ts`) answers with the same `{ elements, page, pageSize, total }` envelope as the real API, so the UI code is identical either way.
+- **Every Eloqua call goes through `/api/eloqua/...`**, a proxy that only forwards `REST/2.0/...` and `Bulk/2.0/...` paths to your pod. Loupe uses Application API 2.0 and Bulk API 2.0 only. This also avoids CORS. It is read-only (GET).
+- **Endpoints are data.** `src/lib/registry.ts` lists every endpoint with its list, item and related paths, and which envelope it uses. Adding an asset type is one entry.
+- **Demo mode** (`src/lib/server/mock.ts`) answers with the same shapes as the real API (REST `{ elements, page, pageSize, total }`, Bulk `{ items, totalResults, hasMore }`), checked against a live instance's samples, so the UI code is identical either way.
 
 ## Layout
 
@@ -73,18 +73,16 @@ Output goes to `./eloqua-samples/` (git-ignored). Skim it before sharing.
 
 | | Scope | Status |
 |---|---|---|
-| **M1** | Connect, Finder columns, every Application API asset type (list, detail, tables, CSV/JSON), Emails with sandboxed preview, Contacts table with depth/count/sort/search | Done, tested in demo mode |
+| **M1** | Connect, Finder columns, every 2.0 asset type with related records (form submissions, custom object records, event registrants, group members), folder trees, email preview (raw and responsive), campaign and program canvas, contact by ID with fields, lists and activity, Bulk 2.0 definitions | Done, tested in demo mode |
 | **M2** | Bulk API exports: definition builder, sync job tracker, results table, download | Next |
 | **M3** | Contact activity timeline, heatmap and funnel | Planned |
 | **M4** | Reporting computed locally from Bulk exports | Planned |
 | **M5** | Polish: saved views, keyboard navigation everywhere, mobile | Planned |
 
-## Not yet verified against a live instance
+## Checked against a live instance
 
-Some paths were written from documentation and still need a check against a real pod. They are marked `verify: true` in `src/lib/registry.ts` and the Endpoint info column says so. In particular:
+Response shapes come from anonymized samples of a real pod (`tools/eloqua_sampler.py`). Known limits of the 2.0 APIs:
 
-- Email folders: `REST/2.0/assets/email/folders` and `REST/2.0/assets/email/folder/{id}/contents`
-- Programs, shared lists and shared filters
-- Contact fields (`REST/1.0/assets/contact/fields`) and users (`REST/2.0/system/users`)
-
-If one of them returns 404 on your instance, the column shows the error and the rest of the app keeps working.
+- Application API 2.0 has no GET for listing or searching contacts. Loupe opens a contact by ID; browsing all contacts needs a Bulk export (M2).
+- Images, option lists, shared lists and filters are only browsable through their folders (or the Bulk 2.0 definitions).
+- Activities need a time range (`startAt`, `endAt`), so the Activity tab asks for one.

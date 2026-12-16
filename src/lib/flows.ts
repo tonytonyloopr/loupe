@@ -1,4 +1,4 @@
-import type { Endpoint } from '#lib/registry.ts';
+import { sourceOf, type Endpoint } from '#lib/registry.ts';
 import { strip } from '#lib/strip.svelte.ts';
 
 /** Opens an endpoint's first column next to Home. */
@@ -6,12 +6,15 @@ export function openEndpoint(ep: Endpoint) {
 	strip.current = ep;
 	const base = { method: 'GET' as const, crumb: ep.name, props: { ep } };
 	switch (ep.flow) {
-		case 'emails':
-			return strip.open(1, { ...base, kind: 'emailFolders', title: 'Email folders', path: 'REST/2.0/assets/email/folders', width: 290 });
-		case 'contacts':
-			return strip.open(1, { ...base, kind: 'contacts', title: 'Contacts', path: ep.list, width: Math.min(Math.max(820, innerWidth * 0.62), 1080) });
+		case 'folders':
+			return strip.open(1, { ...base, kind: 'folderList', title: ep.name, path: `REST/2.0/assets/${ep.folders}/folder/root/contents`, width: 320 });
 		case 'assets':
-			return strip.open(1, { ...base, kind: 'assetList', title: ep.name, path: ep.list, width: 340 });
+			return strip.open(1, { ...base, kind: 'assetList', title: ep.name, path: ep.list, width: 340, props: { src: sourceOf(ep) } });
+		case 'contact':
+			return strip.open(1, { ...base, kind: 'contactLookup', title: 'Open a contact', path: ep.item, width: 340 });
+		case 'single':
+			return strip.open(1, { ...base, kind: 'assetDetail', title: ep.name, path: ep.path, width: 600,
+				props: { src: { ...sourceOf({ ...ep, list: ep.path }), item: undefined }, id: '', path: ep.path } });
 		default:
 			return strip.open(1, { ...base, kind: 'info', title: ep.name, method: ep.method ?? 'LOCAL', path: ep.path, width: 480 });
 	}

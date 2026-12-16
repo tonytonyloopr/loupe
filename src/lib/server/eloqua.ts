@@ -28,7 +28,8 @@ export async function discover(auth: string): Promise<{ base: string; pod: strin
 }
 
 /** Only API paths under REST/x.y/ or Bulk/x.y/ may be proxied. */
-export const ALLOWED_PATH = /^(REST|Bulk)\/\d+\.\d+\/[A-Za-z0-9_\-/{}.]+$/;
+// Loupe uses Application API 2.0 and Bulk API 2.0 only.
+export const ALLOWED_PATH = /^(REST|Bulk)\/2\.0\/[A-Za-z0-9_\-/.]+$/;
 
 export async function callEloqua(s: Session, method: string, path: string, search: string, body?: string): Promise<Response> {
 	if (!ALLOWED_PATH.test(path)) throw new EloquaError(400, 'That API path is not allowed.');

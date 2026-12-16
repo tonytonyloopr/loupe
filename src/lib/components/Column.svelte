@@ -2,10 +2,9 @@
 	import Home from './columns/Home.svelte';
 	import AssetList from './columns/AssetList.svelte';
 	import AssetDetail from './columns/AssetDetail.svelte';
-	import EmailFolders from './columns/EmailFolders.svelte';
-	import EmailList from './columns/EmailList.svelte';
+	import FolderList from './columns/FolderList.svelte';
 	import EmailDetail from './columns/EmailDetail.svelte';
-	import Contacts from './columns/Contacts.svelte';
+	import ContactLookup from './columns/ContactLookup.svelte';
 	import ContactDetail from './columns/ContactDetail.svelte';
 	import Info from './columns/Info.svelte';
 	import { shortPath } from '#lib/format.ts';
@@ -14,7 +13,7 @@
 	import type { Component } from 'svelte';
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	const KINDS: Record<string, Component<any>> = { home: Home, assetList: AssetList, assetDetail: AssetDetail, emailFolders: EmailFolders, emailList: EmailList, emailDetail: EmailDetail, contacts: Contacts, contactDetail: ContactDetail, info: Info };
+	const KINDS: Record<string, Component<any>> = { home: Home, assetList: AssetList, assetDetail: AssetDetail, folderList: FolderList, emailDetail: EmailDetail, contactLookup: ContactLookup, contactDetail: ContactDetail, info: Info };
 	let { col, level, last }: { col: Col; level: number; last: boolean } = $props();
 	const Kind = $derived(KINDS[col.kind]);
 </script>
