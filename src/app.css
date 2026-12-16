@@ -84,7 +84,6 @@ select:focus-visible, .inp:focus-visible { outline: none; border-color: var(--ac
 .row.active .ri, .row.active .ri.folder svg { color: #fff; stroke: #fff; fill: rgba(255, 255, 255, 0.25); }
 .row.active .rs, .row.active .rm, .row.active .arrow { color: rgba(255, 255, 255, 0.82); }
 @media (hover: hover) and (pointer: fine) { .row:not(.active):hover { background: rgba(0, 0, 0, 0.04); } }
-.listfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); background: var(--panel-2); flex: 0 0 auto; }
 
 /* ---------- options, filters, request line ---------- */
 .optbar { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: flex-end; padding: 16px 20px; border-bottom: 1px solid var(--line); background: var(--panel-2); flex: 0 0 auto; }
@@ -93,6 +92,13 @@ select:focus-visible, .inp:focus-visible { outline: none; border-color: var(--ac
 .qpreview .m { color: var(--ok); font-weight: 700; }
 .qpreview .k { color: #af52de; }
 .qpreview .v { color: #0a6fd6; }
+
+/* ---------- column footer: one height for every column so bars line up across the strip ---------- */
+.colfoot { height: 52px; flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--panel-2); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.colfoot .sp { flex: 1; }
+.colfoot .txt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.btn.sm { height: 28px; padding: 0 10px; gap: 5px; font-size: 11.5px; border-radius: 7px; }
+.btn.sm.icon { width: 28px; padding: 0; justify-content: center; }
 
 /* ---------- tables ---------- */
 .tbl-wrap { overflow: auto; flex: 1; min-height: 0; }
@@ -106,8 +112,6 @@ tbody tr.sel td { background: var(--accent-soft); }
 @media (hover: hover) and (pointer: fine) { tbody tr:not(.sel):hover td { background: #f6f9ff; } }
 td .who { display: flex; align-items: center; gap: 8px; }
 .av { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 9.5px; font-weight: 700; flex: 0 0 auto; }
-.tfoot { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line); flex: 0 0 auto; font-size: 12px; color: var(--muted); background: var(--panel-2); }
-.tfoot .sp { flex: 1; }
 
 /* ---------- detail ---------- */
 .dhead { padding: 24px 24px 16px; display: flex; gap: 14px; align-items: center; }
@@ -127,7 +131,6 @@ td .who { display: flex; align-items: center; gap: 8px; }
 .frame .bar { height: 30px; display: flex; gap: 8px; align-items: center; padding: 0 12px; background: #ececf0; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 .frame .bar i { width: 8px; height: 8px; border-radius: 50%; background: #d1d1d6; display: block; }
 .frame iframe { width: 100%; height: 460px; border: 0; display: block; background: #fff; }
-.actions { display: flex; gap: 10px; flex-wrap: wrap; padding: 16px 24px; border-top: 1px solid var(--line); margin-top: auto; background: var(--panel-2); flex: 0 0 auto; }
 .note { font-size: 11.5px; color: var(--muted); background: #f5f8ff; border: 1px solid #dde8fb; padding: 12px 14px; border-radius: 10px; line-height: 1.5; }
 .subtable { border: 1px solid var(--line); border-radius: 12px; overflow: auto; max-height: 320px; }
 .subtable th:first-child, .subtable td:first-child { padding-left: 16px; }

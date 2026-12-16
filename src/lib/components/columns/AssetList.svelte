@@ -53,10 +53,11 @@
 	<div class="scroll" style:opacity={loading ? 0.5 : 1}>
 		<RowList {items} onopen={open} empty={applied ? `Nothing matches “${applied}”.` : 'Nothing here. Suspiciously tidy.'} />
 	</div>
-	<div class="listfoot">
-		<button class="btn" disabled={page <= 1} onclick={() => page--} aria-label="Previous page"><Icon name="back" size={13} /></button>
-		<span>Page {page} of {pages}</span>
-		<button class="btn" disabled={page >= pages} onclick={() => page++} aria-label="Next page"><Icon name="chev" size={13} /></button>
-		<button class="btn" title="Download this page as CSV" onclick={() => download(`${ep.id}-page${page}.csv`, autoCSV(data?.elements ?? []))}><Icon name="download" size={13} />CSV</button>
+	<div class="colfoot">
+		<button class="btn sm icon" disabled={page <= 1} onclick={() => page--} aria-label="Previous page"><Icon name="back" size={13} /></button>
+		<span class="txt">Page {page} of {pages}</span>
+		<button class="btn sm icon" disabled={page >= pages} onclick={() => page++} aria-label="Next page"><Icon name="chev" size={13} /></button>
+		<span class="sp"></span>
+		<button class="btn sm" title="Download this page as CSV" onclick={() => download(`${ep.id}-page${page}.csv`, autoCSV(data?.elements ?? []))}><Icon name="download" size={13} />CSV</button>
 	</div>
 {/if}

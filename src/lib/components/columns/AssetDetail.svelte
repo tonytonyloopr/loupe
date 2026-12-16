@@ -44,8 +44,8 @@
 			{#if view === 'Fields'}<Fields data={data} skip={['name']} />{:else}<pre class="codebox">{JSON.stringify(data, null, 2)}</pre>{/if}
 		</div>
 	</div>
-	<div class="actions">
-		<button class="btn blue" onclick={() => download(`${ep.id}-${id}.json`, JSON.stringify(data, null, 2), 'application/json')}><Icon name="download" size={13} />Download JSON</button>
-		<button class="btn" onclick={copyId}><Icon name="copy" size={13} />Copy ID {id}</button>
+	<div class="colfoot">
+		<button class="btn sm blue" title="Download JSON" onclick={() => download(`${ep.id}-${id}.json`, JSON.stringify(data, null, 2), 'application/json')}><Icon name="download" size={13} />JSON</button>
+		<button class="btn sm" title="Copy ID" onclick={copyId}><Icon name="copy" size={13} />{id}</button>
 	</div>
 {/if}

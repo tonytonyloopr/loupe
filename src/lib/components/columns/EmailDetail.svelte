@@ -63,9 +63,9 @@
 			{/if}
 		</div>
 	</div>
-	<div class="actions">
-		<button class="btn blue" disabled={!html} onclick={() => download(`${data?.name}.html`, html, 'text/html')}><Icon name="download" size={13} />Download HTML</button>
-		<button class="btn" onclick={() => download(`email-${id}.json`, JSON.stringify(data, null, 2), 'application/json')}><Icon name="code" size={13} />Raw JSON</button>
-		<button class="btn" onclick={copyId}><Icon name="copy" size={13} />Copy ID {id}</button>
+	<div class="colfoot">
+		<button class="btn sm blue" title="Download HTML" disabled={!html} onclick={() => download(`${data?.name}.html`, html, 'text/html')}><Icon name="download" size={13} />HTML</button>
+		<button class="btn sm" title="Download JSON" onclick={() => download(`email-${id}.json`, JSON.stringify(data, null, 2), 'application/json')}><Icon name="download" size={13} />JSON</button>
+		<button class="btn sm" title="Copy ID" onclick={copyId}><Icon name="copy" size={13} />{id}</button>
 	</div>
 {/if}

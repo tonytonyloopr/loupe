@@ -70,7 +70,7 @@
 		<input class="inp" bind:value={search} oninput={onSearch} placeholder="*@halcyon.io" />
 	</label>
 </div>
-<div class="qpreview"><span class="m">GET</span><code>{line}</code><button class="btn" onclick={copy} aria-label="Copy request"><Icon name="copy" size={13} /></button></div>
+<div class="qpreview"><span class="m">GET</span><code>{line}</code><button class="btn sm icon" onclick={copy} aria-label="Copy request"><Icon name="copy" size={13} /></button></div>
 
 {#if error}
 	<ErrorNote {error} retry={load} />
@@ -94,12 +94,12 @@
 			</tbody>
 		</table>
 	</div>
-	<div class="tfoot">
-		<span>{fmtNum((page - 1) * count + (data.elements.length ? 1 : 0))} to {fmtNum((page - 1) * count + data.elements.length)} of {fmtNum(data.total)} · page {page} of {pages}</span>
-		<button class="btn" disabled={page <= 1} onclick={() => page--} aria-label="Previous page"><Icon name="back" size={13} /></button>
-		<button class="btn" disabled={page >= pages} onclick={() => page++} aria-label="Next page"><Icon name="chev" size={13} /></button>
+	<div class="colfoot">
+		<span class="txt">{fmtNum((page - 1) * count + (data.elements.length ? 1 : 0))} to {fmtNum((page - 1) * count + data.elements.length)} of {fmtNum(data.total)} · page {page} of {pages}</span>
+		<button class="btn sm icon" disabled={page <= 1} onclick={() => page--} aria-label="Previous page"><Icon name="back" size={13} /></button>
+		<button class="btn sm icon" disabled={page >= pages} onclick={() => page++} aria-label="Next page"><Icon name="chev" size={13} /></button>
 		<span class="sp"></span>
-		<button class="btn blue" onclick={csv}><Icon name="download" size={13} />Download CSV</button>
+		<button class="btn sm blue" title="Download this page as CSV" onclick={csv}><Icon name="download" size={13} />CSV</button>
 	</div>
 {/if}
 

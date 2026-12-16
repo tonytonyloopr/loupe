@@ -56,7 +56,7 @@
 			{/if}
 		</div>
 	</div>
-	<div class="actions">
-		<button class="btn blue" onclick={() => download(`contact-${id}.json`, JSON.stringify(data, null, 2), 'application/json')}><Icon name="download" size={13} />Download JSON</button>
+	<div class="colfoot">
+		<button class="btn sm blue" title="Download JSON" onclick={() => download(`contact-${id}.json`, JSON.stringify(data, null, 2), 'application/json')}><Icon name="download" size={13} />JSON</button>
 	</div>
 {/if}
