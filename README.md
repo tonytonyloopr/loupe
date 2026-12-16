@@ -54,7 +54,11 @@ src/
 
 ## Sampling your instance's real response shapes
 
-`tools/eloqua_sampler.py` is a read-only script that calls every Eloqua 2.0 GET endpoint (Application and Bulk metadata) on your instance and saves **anonymized** copies of the responses, so the UI can be built against real structures without sharing real data.
+`tools/eloqua_sampler.py` samples everything Loupe needs in one run and saves **anonymized** copies of the responses, so the UI can be built against real structures without sharing real data:
+
+- **Application API 2.0:** every asset, folder tree, related record, user, visitor, contact, account and contact activity.
+- **Bulk API 2.0:** every definition, plus details, logs and data of the last few finished syncs.
+- **Bulk export data:** contacts, accounts, custom objects, events, campaign responses and every activity type. Eloqua's 2.0 APIs have no reporting endpoints (reports live in Insight), so these exports are what Loupe's reporting is built from.
 
 ```bash
 pip install faker            # optional, nicer fake values
@@ -62,7 +66,7 @@ python3 tools/eloqua_sampler.py
 ```
 
 - Asks for company, username and password at runtime. The password is never saved.
-- Sends GET requests only. Nothing on the instance is created or changed.
+- Sends GET requests, except for the optional Bulk exports. Eloqua only returns export rows after an export definition is created and synced, so the script asks first, then creates small temporary definitions (at most 25 fields and 10 rows each, 7 days of activity) and deletes each one as soon as its rows are read. Their data also expires within an hour. Eloqua keeps a line per sync in its sync history, which the API cannot delete. `--exports` or `--no-exports` answers the question in advance.
 - Looks for real records instead of stopping at the first item: it tries up to `--tries` parents (default 15) until one has submissions, records, registrants or folder contents, keeps up to 3 items per type that show different content (raw and responsive emails, different canvas steps), and tries several contacts per activity type. `--contact-id` points it at a contact you know has activity.
 - Anonymizes in memory before writing anything. Keys, nesting, types, booleans and enum values (`type`, `depth`, `currentStatus`, ...) stay real; names, emails, phones, text, URLs, HTML text, IDs and dates are replaced.
 - The same real value always becomes the same fake value across all files, so IDs and references still match. The mapping uses a random per-run secret and is never stored.

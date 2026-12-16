@@ -2,9 +2,23 @@
 """
 Eloqua 2.0 response sampler for Loupe.
 
-Calls the read-only (GET) Eloqua 2.0 endpoints on your instance, anonymizes
-every response IN MEMORY, and writes only the anonymized copies to disk.
-The real responses are never saved.
+Samples everything Loupe needs from Eloqua 2.0 in one run:
+  - Application API 2.0: every asset, folder tree, related record, user,
+    visitor, contact, account and contact activity (GET)
+  - Bulk API 2.0: every definition, past syncs with their data and logs (GET)
+  - Bulk export data: contacts, accounts, custom objects, events, campaign
+    responses and every activity type (the raw material for reporting).
+    Eloqua only returns export rows after an export definition is created
+    and synced, so this part creates small TEMPORARY definitions (at most 25
+    fields and 10 rows each) and deletes each one as soon as its rows are
+    read; their data also expires within an hour. Eloqua keeps a line for
+    each sync in its sync history, which the API cannot delete. The script
+    asks before doing this; --exports or --no-exports answers in advance.
+Eloqua's 2.0 APIs have no reporting endpoints (reports live in Insight), so
+reporting is built from the Bulk activity and campaign response exports.
+
+Every response is anonymized IN MEMORY and only the anonymized copies are
+written to disk. The real responses are never saved.
 
 What is kept:   every key, nesting, array shape, value type, booleans, nulls,
                 enum-like values (type, depth, currentStatus, dataType, ...),
@@ -26,7 +40,8 @@ Usage:
 You will be asked for company, username and password. The password is read
 with getpass, used only for this run, and never written anywhere.
 
-Only GET requests are sent. Nothing on your instance is created or changed.
+Apart from the temporary Bulk exports above, only GET requests are sent.
+No contact, asset or setting on your instance is created or changed.
 """
 
 from __future__ import annotations
@@ -54,7 +69,7 @@ except ImportError:  # the script still works without it
     Faker = None
 
 # ---------------------------------------------------------------------------
-# Endpoints (Application API 2.0 and Bulk API 2.0, GET only)
+# Endpoints (Application API 2.0 and Bulk API 2.0)
 # Paths are from Oracle's Eloqua REST endpoint reference.
 # Each entry: (name, list path, item path or None)
 # ---------------------------------------------------------------------------
@@ -115,6 +130,13 @@ LISTS: list[tuple[str, str, str | None]] = [
     ("bulkExports", f"{BULK}/exports", None),
     ("bulkImports", f"{BULK}/imports", None),
     ("bulkSyncs", f"{BULK}/syncs", None),
+    ("bulkAccountLists", f"{BULK}/accounts/lists", None),
+    ("bulkOpportunityFields", f"{BULK}/opportunities/fields", None),
+    ("bulkContactExports", f"{BULK}/contacts/exports", None),
+    ("bulkAccountExports", f"{BULK}/accounts/exports", None),
+    ("bulkActivityExports", f"{BULK}/activities/exports", None),
+    ("bulkCampaignResponseExports", f"{BULK}/campaignResponses/exports", None),
+    ("bulkContactImports", f"{BULK}/contacts/imports", None),
 ]
 
 # Single calls that need no id
@@ -153,6 +175,7 @@ CHILDREN: list[tuple[str, str, str]] = [
     ("dedupeHandlerSets", "dedupeRules", f"{REST}/assets/dedupeRule/{{id}}/handlerSets"),
     ("securityGroupUsers", "securityGroups", f"{REST}/system/security/group/{{id}}/users"),
     ("bulkCustomObjectFields", "bulkCustomObjects", f"{BULK}/customObjects/{{id}}/fields"),
+    ("bulkEventFields", "bulkEvents", f"{BULK}/events/{{id}}/fields"),
 ]
 
 # Contact activity types for /data/activities/contact/{id}/{type}
@@ -165,9 +188,14 @@ ACTIVITY_TYPES = ["emailSend", "emailOpen", "emailClickThrough", "emailClickthro
 # Endpoints whose strings are schema, not data: their names/labels are kept.
 SCHEMA_ENDPOINTS = {"campaignFields", "visitorFields", "countries", "bulkContactFields",
                     "bulkAccountFields", "bulkActivityFields", "bulkCampaignResponseFields",
-                    "bulkCustomObjectFields", "externalAssetTypes"}
+                    "bulkCustomObjectFields", "bulkEventFields", "bulkOpportunityFields",
+                    "externalAssetTypes"}
+
+# Bulk activity types, each exported on its own (Eloqua requires one type per activity export).
+BULK_ACTIVITY_TYPES = ["EmailSend", "EmailOpen", "EmailClickthrough", "Bounceback", "Subscribe",
+                       "Unsubscribe", "FormSubmit", "PageView", "WebVisit"]
 SCHEMA_KEEP_KEYS = {"name", "internalName", "statement", "dataType", "displayType",
-                    "displayName", "htmlName", "fieldType", "code"}
+                    "displayName", "htmlName", "fieldType", "code", "activityTypes"}
 
 # Keys whose string values are enums or structure, kept everywhere.
 KEEP_KEYS = {
@@ -529,10 +557,18 @@ class Eloqua:
         self.calls = 0
 
     def get(self, path: str, params: dict | None = None):
+        return self.send("GET", path, params)
+
+    def send(self, method: str, path: str, params: dict | None = None, body: dict | None = None):
         url = f"{self.base}/API/{path}"
         if params:
             url += "?" + urllib.parse.urlencode(params)
-        req = urllib.request.Request(url, headers={"Authorization": self.auth, "Accept": "application/json"})
+        headers = {"Authorization": self.auth, "Accept": "application/json"}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
         self.calls += 1
         time.sleep(0.25)  # stay well under Eloqua rate limits
         try:
@@ -613,6 +649,95 @@ def first_id(data) -> str | None:
     return None
 
 
+def _fields(api: "Eloqua", path: str, keep=None, limit: int = 100) -> dict:
+    """Export field map {key: statement} from a Bulk fields endpoint."""
+    st, data = api.get(path, {"limit": 1000})
+    out: dict[str, str] = {}
+    for f in (data or {}).get("items", []) if st == 200 else []:
+        if not isinstance(f, dict) or not f.get("statement") or (keep and not keep(f)):
+            continue
+        key = re.sub(r"[^A-Za-z0-9_]", "", str(f.get("internalName") or f.get("name") or "f"))[:90] or "f"
+        while key in out:
+            key += "_"
+        out[key] = f["statement"]
+        if len(out) >= limit:
+            break
+    return out
+
+
+def run_exports(api: "Eloqua", take, raw: dict, a) -> None:
+    """Create small temporary exports, sync them, keep a few rows, then delete them."""
+    since = datetime.fromtimestamp(time.time() - a.days * 86400, timezone.utc).strftime("%Y-%m-%d")
+    jobs: list[tuple[str, str, dict, str | None]] = []   # (name, export collection, fields, filter)
+
+    jobs.append(("contacts", "contacts", _fields(api, f"{BULK}/contacts/fields", limit=a.max_fields), None))
+    jobs.append(("accounts", "accounts", _fields(api, f"{BULK}/accounts/fields", limit=a.max_fields), None))
+    jobs.append(("campaignResponses", "campaignResponses", _fields(api, f"{BULK}/campaignResponses/fields", limit=a.max_fields), None))
+    for t in BULK_ACTIVITY_TYPES:
+        f = _fields(api, f"{BULK}/activities/fields",
+                    keep=lambda x, t=t: not x.get("activityTypes") or t in x.get("activityTypes", []), limit=a.max_fields)
+        jobs.append((f"activity{t}", "activities", f,
+                     f"'{{{{Activity.Type}}}}'='{t}' AND '{{{{Activity.CreatedAt}}}}'>='{since}'"))
+    for kind, listname in (("customObjects", "bulkCustomObjects"), ("events", "bulkEvents")):
+        st, data = api.get(f"{BULK}/{kind}", {"limit": 2})
+        for i in ids_in(data)[:2] if st == 200 else []:
+            jobs.append((f"{kind[:-1]}{i}", f"{kind}/{i}", _fields(api, f"{BULK}/{kind}/{i}/fields", limit=a.max_fields), None))
+
+    print(f"\nBulk exports: {len(jobs)} temporary definitions, each deleted right after its rows are read")
+    made: list[str] = []
+
+    def drop(uri: str) -> None:
+        st, _ = api.send("DELETE", f"{BULK}{uri}")
+        if st in (200, 204, 404):
+            made.remove(uri)
+
+    try:
+        for n, (name, coll, fields, flt) in enumerate(jobs, 1):
+            if not fields:
+                print(f"  skip  export_{name:<23} (no fields)")
+                continue
+            body = {"name": f"Loupe sampler {name} {int(time.time())}", "fields": fields,
+                    "maxRecords": a.rows, "dataRetentionDuration": "PT1H", "autoDeleteDuration": "PT1H"}
+            if flt:
+                body["filter"] = flt
+            got = api.send("POST", f"{BULK}/{coll}/exports", body=body)
+            if got[0] == 400:   # older pods reject maxRecords; the row limit is then applied when reading
+                body.pop("maxRecords")
+                got = api.send("POST", f"{BULK}/{coll}/exports", body=body)
+            take(f"export_{name}_definition", f"{BULK}/{coll}/exports", schema=True, got=got,
+                 verbatim=("fields", "filter"))
+            uri = (got[1] or {}).get("uri") if got[0] in (200, 201) else None
+            if not uri:
+                continue
+            made.append(uri)
+            got = api.send("POST", f"{BULK}/syncs", body={"syncedInstanceUri": uri})
+            sync_uri = (got[1] or {}).get("uri") if got[0] in (200, 201) else None
+            if not sync_uri:
+                take(f"export_{name}_sync", f"{BULK}/syncs", got=got)
+                drop(uri)
+                continue
+            status, waited, sy = "pending", 0, None
+            while status in ("pending", "active") and waited < a.wait:
+                time.sleep(3)
+                waited += 3
+                st, sy = api.get(f"{BULK}{sync_uri}")
+                status = (sy or {}).get("status", "error") if st == 200 else "error"
+            take(f"export_{name}_sync", f"{BULK}{sync_uri}", got=(200, sy))
+            if status in ("success", "warning"):
+                take(f"export_{name}_data", f"{BULK}{sync_uri}/data", {"limit": a.rows})
+            if status in ("warning", "error") or waited >= a.wait:
+                take(f"export_{name}_logs", f"{BULK}{sync_uri}/logs")
+            drop(uri)
+            print(f"        {n}/{len(jobs)} {name}: {status}, definition deleted")
+    finally:
+        for uri in list(made):   # anything left after an error or Ctrl+C
+            drop(uri)
+        if made:
+            print(f"  Could not delete {len(made)} definition(s); they expire on their own within an hour:")
+            for uri in made:
+                print(f"    {uri}")
+
+
 def main() -> None:
     # Windows consoles default to cp1252; never crash on a non-Latin name.
     for stream in (sys.stdout, sys.stderr):
@@ -626,10 +751,16 @@ def main() -> None:
     ap.add_argument("--contact-id", help="a contact id to sample contact detail and activities")
     ap.add_argument("--tries", type=int, default=15,
                     help="how many items to try when looking for records, variants and activity (default 15)")
+    ap.add_argument("--rows", type=int, default=10, help="rows per Bulk export (default 10)")
+    ap.add_argument("--max-fields", type=int, default=25, help="fields per Bulk export (default 25)")
+    ap.add_argument("--days", type=int, default=7, help="days of activity to export (default 7)")
+    ap.add_argument("--wait", type=int, default=300, help="seconds to wait for each Bulk sync (default 300)")
+    ap.add_argument("--exports", action="store_true", help="run the temporary Bulk exports without asking")
+    ap.add_argument("--no-exports", action="store_true", help="skip the temporary Bulk exports without asking")
     ap.add_argument("--test-base", help=argparse.SUPPRESS)  # local testing only
     a = ap.parse_args()
 
-    print("Loupe sampler: read-only, anonymized. Your password is not saved.\n")
+    print("Loupe sampler: anonymized. Your password is not saved.\n")
     if a.test_base:
         auth, base = "Basic dGVzdA==", a.test_base
     else:
@@ -648,14 +779,31 @@ def main() -> None:
     manifest: list[dict] = []
     pending: dict[str, tuple[object, bool]] = {}   # anonymized, not yet swept or written
 
-    def take(name: str, path: str, params: dict | None = None, schema: bool = False, got=None):
+    def take(name: str, path: str, params: dict | None = None, schema: bool = False, got=None,
+             verbatim: tuple[str, ...] = ()):
+        """Fetch (or record a given response), anonymize it in memory and queue it for writing.
+        `verbatim` keys are copied unchanged: only for text Loupe itself sent, such as the
+        field statements and filter of an export definition."""
         status, data = got if got is not None else api.get(path, params)
         raw[name] = data
+        kept = {}
+        if verbatim and isinstance(data, dict):
+            data = dict(data)
+            for k in verbatim:
+                if k in data:
+                    kept[k] = data.pop(k)
+                    anon._keep(k)
+                    for kk, t in (kept[k].items() if isinstance(kept[k], dict) else [("", kept[k])]):
+                        anon._keep(kk)
+                        anon._keep(str(t))
         entry = {"name": name, "path": re.sub(r"/\d+(?=/|$)", "/{id}", path), "params": params or {},
-                 "status": status, "ok": status == 200}
-        if status == 200 and data is not None:
+                 "status": status, "ok": status in (200, 201)}
+        if status in (200, 201) and data is not None:
             sch = schema or name in SCHEMA_ENDPOINTS or name.replace("Item", "") in SCHEMA_ENDPOINTS
-            pending[name] = (anon.value("", data, sch), sch)
+            safe = anon.value("", data, sch)
+            if kept and isinstance(safe, dict):
+                safe.update(kept)
+            pending[name] = (safe, sch)
             entry["file"] = f"{name}.json"
             if isinstance(data, dict):
                 for k in ("total", "pageSize", "page"):
@@ -751,6 +899,35 @@ def main() -> None:
             take(f"activity_{t}", f"{REST}/data/activities/contact/{used}/{t}", ap_, got=got)
     else:
         print("  skip  no contact id found; pass --contact-id to sample contact activities")
+
+    acc = raw.get("contactItem")
+    acc_id = acc.get("accountId") if isinstance(acc, dict) else None
+    if acc_id not in (None, "", "0"):
+        take("accountItem", f"{REST}/data/account/{acc_id}", {"depth": "complete"})
+
+    # ---- Bulk: past syncs (GET only) ------------------------------------
+    print("\nPast Bulk syncs (details, logs, data)")
+    st, syncs = api.get(f"{BULK}/syncs", {"limit": max(a.tries, 10)})
+    done = [x for x in (syncs or {}).get("items", []) if isinstance(x, dict) and x.get("status") in ("success", "warning")]
+    for n, sy in enumerate(done[:3], 1):
+        sid = str(sy.get("uri", "")).rstrip("/").split("/")[-1]
+        take(f"pastSync{n}", f"{BULK}/syncs/{sid}")
+        take(f"pastSync{n}Logs", f"{BULK}/syncs/{sid}/logs")
+        take(f"pastSync{n}Data", f"{BULK}/syncs/{sid}/data", {"limit": a.rows})
+    if not done:
+        print("  skip  no finished syncs on the instance")
+
+    # ---- Bulk: temporary exports (POST) ----------------------------------
+    go = a.exports and not a.no_exports
+    if not (a.exports or a.no_exports):
+        print("\nBulk export data needs small temporary export definitions on your instance")
+        print(f"(at most {a.max_fields} fields and {a.rows} rows each). Each is deleted as soon as its rows are read.")
+        print("Eloqua keeps a sync history line for each one; the API cannot remove those.")
+        go = a.test_base is None and input("Run the temporary exports? [y/N] ").strip().lower() in ("y", "yes")
+    if go:
+        run_exports(api, take, raw, a)
+    else:
+        print("\nSkipped the Bulk exports.")
 
     # Final sweep across every response, then write. Nothing raw ever reaches disk.
     print("\nSweeping all responses for leftover words, then writing...")
